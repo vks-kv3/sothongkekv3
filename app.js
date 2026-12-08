@@ -244,7 +244,8 @@ $("#btnRead").onclick = async () => {
       const parts = [];
       images.forEach((im, i) => { parts.push({ text: `Ảnh trang ${i + 1}/${n}:` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: im.b64 } }); });
       parts.push({ text: `Đây là ${n} trang liên tiếp của sổ số liệu thống kê, theo đúng thứ tự. Hãy chép lại toàn bộ theo quy ước và định dạng dòng. Mỗi khi bắt đầu chép nội dung của một trang ảnh mới, ghi dòng TRANG|số thứ tự ảnh (ví dụ TRANG|2). Dòng ở đầu một trang thường là phần tiếp nối của trang trước – xếp vào đúng phần và mục đang dở.` });
-      const out = await withFallback(m => gemini(m, parts), onSwitch);
+      const onText = t => { const k = (t.match(/^R\|/gm) || []).length; const pg = (t.match(/^TRANG\|(\d+)/gm) || []).pop(); label = `– đã nhận ${k} dòng${pg ? ", đang ở trang " + pg.split("|")[1] : ""}`; tick(); };
+      const out = await withFallback(m => gemini(m, parts, false, onText), onSwitch);
       results = [out.r]; model = out.model; done = n;
     } else {
       // Song song từng trang: nhanh hơn nhưng tốn n lượt; trang sau kèm ảnh nhỏ của trang trước làm ngữ cảnh.
@@ -259,7 +260,7 @@ $("#btnRead").onclick = async () => {
         return parts;
       };
       results = await pool(images.map((_, i) => async () => {
-        const out = await withFallback(m => gemini(m, pageParts(i)), onSwitch);
+        const out = await withFallback(m => gemini(m, pageParts(i), false, () => {}), onSwitch);
         model = out.model;
         (out.r?.cac_thang || []).forEach(mm => (mm.giai_doan || []).forEach(gg => (gg.muc || []).forEach(x => { if (x.trang === undefined) x.trang = i; })));
         done++; tick(); return out.r;
@@ -267,8 +268,8 @@ $("#btnRead").onclick = async () => {
     }
     setData(normalize(mergePages(results)));
     clearInterval(timer);
-    status(`Đã đọc xong ${n} trang trong ${sec()} giây. Hãy soát lại từng dòng ở bước 2.`);
-    if (stagesToFix().length) await recheck(true);
+    const lech = stagesToFix();
+    status(`Đã đọc xong ${n} trang trong ${sec()} giây. ${lech.length ? `Còn lệch ở phần: ${lech.map(x => STAGE_NAME[x.st]).join(", ")} – sửa tay theo ảnh (nút 🖼) hoặc bấm <b>Nhờ AI đọc lại</b> ở bước 3.` : "Các số đã khớp – soát nhanh lại từng dòng ở bước 2."}`, !!lech.length);
   } catch (e) {
     status("Lỗi: " + esc(e.message), true);
   } finally { clearInterval(timer); updateReadBtn(); showQuota(); }
@@ -327,13 +328,13 @@ function fillModelList(names) {
 // Gọi Gemini. Mặc định: kết quả dạng dòng gọn (ít chữ hơn JSON nhiều lần → nhanh hơn), suy luận ở mức tối thiểu.
 // Tự hạ dần các tùy chọn mà mẫu không hỗ trợ; nếu không đọc được dạng dòng thì thử lại dạng JSON.
 const THINK_STEPS = ["minimal", "low", null];
-const THINK_DEEP = ["high", "medium", null];   // dùng khi đọc lại: kỹ hơn, chậm hơn
-async function gemini(model, parts, deep) {
+const THINK_DEEP = ["medium", "low", null];   // dùng khi đọc lại: kỹ hơn một chút
+async function gemini(model, parts, deep, onText) {
   const steps = deep ? THINK_DEEP : THINK_STEPS;
   let think = 0, mode = "lines", schema = true;
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      const out = await geminiCall(model, parts, { mode, schema, think: steps[think] });
+      const out = await geminiCall(model, parts, { mode, schema, think: steps[think], onText: mode === "lines" ? onText : null });
       if (mode === "lines") {
         const j = parseLines(out);
         if (j) return j;
@@ -361,7 +362,7 @@ async function geminiCall(model, parts, opts) {
     }
   }
 }
-async function geminiOnce(model, parts, { mode, schema, think }) {
+async function geminiOnce(model, parts, { mode, schema, think, onText }) {
   const gc = { temperature: 0.1 };
   let sys = window.SYSTEM_PROMPT;
   if (mode === "json") {
@@ -369,11 +370,43 @@ async function geminiOnce(model, parts, { mode, schema, think }) {
     if (schema) gc.responseSchema = window.RESPONSE_SCHEMA;
     sys += "\n\nLƯU Ý: lần này KHÔNG dùng định dạng dòng; trả về DUY NHẤT JSON theo schema (cac_thang → giai_doan → muc), bỏ các trường rỗng.";
   }
-  if (think) gc.thinkingConfig = /gemini-2\./.test(model) ? { thinkingBudget: think === "minimal" ? 0 : think === "low" ? 512 : 4096 } : { thinkingLevel: think };
-  const body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts }], generationConfig: gc };
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey() }, body: JSON.stringify(body)
-  });
+  if (think) gc.thinkingConfig = /gemini-2\./.test(model) ? { thinkingBudget: think === "minimal" ? 0 : think === "low" ? 512 : 2048 } : { thinkingLevel: think };
+  const body = JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts }], generationConfig: gc });
+  const base = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`;
+  const headers = { "Content-Type": "application/json", "x-goog-api-key": apiKey() };
+  // Truyền dần (stream): nhận chữ ngay khi AI viết ra, để hiện tiến độ từng dòng
+  if (onText && window.ReadableStream) {
+    const r = await fetch(`${base}:streamGenerateContent?alt=sse`, { method: "POST", headers, body });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); const err = new Error(j.error?.message || j[0]?.error?.message || `HTTP ${r.status}`); err.status = r.status; throw err; }
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "", text = "", finish = "", raw = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const piece = dec.decode(value, { stream: true });
+      buf += piece; raw += piece;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith("data:")) continue;
+        try {
+          const j = JSON.parse(line.slice(5));
+          if (j.error) { const err = new Error(j.error.message); err.status = j.error.code; throw err; }
+          const c = j.candidates?.[0];
+          text += (c?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+          if (c?.finishReason) finish = c.finishReason;
+          onText(text);
+        } catch (e) { if (e.status) throw e; }
+      }
+    }
+    if (!text) {   // máy chủ trả về một khối JSON thay vì truyền dần
+      try { const j = JSON.parse(raw); const c = (Array.isArray(j) ? j : [j]).flatMap(x => x.candidates || []);
+        text = c.flatMap(x => x.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join(""); } catch (e) {}
+    }
+    if (!text) throw new Error("AI không trả về nội dung (" + (finish || "không rõ") + ").");
+    return text;
+  }
+  const r = await fetch(`${base}:generateContent`, { method: "POST", headers, body });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const err = new Error(j.error?.message || `HTTP ${r.status}`); err.status = r.status; throw err; }
   const text = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
