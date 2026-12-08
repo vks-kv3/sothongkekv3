@@ -96,3 +96,6 @@ label.req.empty input{background:#fde7ea}
 tr.req-line td{color:#b00020;font-weight:600}
 tr.req-miss td{background:#fde7ea}
 select.req-sel{border:2px solid #b00020;background:#fde7ea;color:#b00020}
+details.soat{margin-top:14px;border-top:1px solid #ddd;padding-top:8px}
+details.soat>summary{cursor:pointer;font-weight:600;color:#555}
+#batbuoc h3{margin:12px 0 6px;font-size:15px}

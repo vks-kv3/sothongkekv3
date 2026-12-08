@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ghi chép sổ thống kê – VKSND KV3 Quảng Trị</title>
-<link rel="stylesheet" href="style.css?v=20261209u">
+<link rel="stylesheet" href="style.css?v=20261209v">
 </head>
 <body>
 <header class="top">
@@ -56,12 +56,17 @@
   <div id="result" hidden>
     <div class="card">
       <div class="row space">
-        <h2><span class="num">2</span> Soát lại từng dòng <span id="monthLabel" class="pill"></span></h2>
+        <h2><span class="num">2</span> Mục bắt buộc nhập <span id="monthLabel" class="pill"></span></h2>
         <select id="monthPick" hidden></select>
       </div>
-      <p class="hint">Sửa trực tiếp nếu AI đọc sai: đổi nhóm, tên, điều luật, số vụ/bị can, hình phạt. Mọi bảng phía dưới tự tính lại. Dòng tô vàng là chỗ AI không chắc.</p>
-      <div id="warnings"></div>
-      <div id="stages"></div>
+      <p class="hint">Những số sổ không ghi hoặc phải chọn – ô đỏ là chưa nhập. Không có thì nhập 0.</p>
+      <div id="batbuoc"></div>
+      <details id="soatLai" class="soat">
+        <summary>Xem / sửa từng dòng AI đọc (chỉ mở khi cần sửa)</summary>
+        <p class="hint">Sửa trực tiếp nếu AI đọc sai: đổi nhóm, tên, điều luật, số vụ/bị can, hình phạt. Mọi bảng phía dưới tự tính lại. Dòng tô vàng là chỗ AI không chắc.</p>
+        <div id="warnings"></div>
+        <div id="stages"></div>
+      </details>
     </div>
 
     <div class="card">
@@ -121,11 +126,11 @@
 </section>
 </main>
 
-<footer>VKSND khu vực 3 – Quảng Trị · Phiên bản 20261209u · Công cụ hỗ trợ, số liệu phải được Kiểm sát viên đối chiếu trước khi nhập phần mềm thống kê.</footer>
+<footer>VKSND khu vực 3 – Quảng Trị · Phiên bản 20261209v · Công cụ hỗ trợ, số liệu phải được Kiểm sát viên đối chiếu trước khi nhập phần mềm thống kê.</footer>
 
-<script src="jszip.min.js?v=20261209u"></script>
-<script src="prompt.js?v=20261209u"></script>
-<script src="demo.js?v=20261209u"></script>
-<script src="app.js?v=20261209u"></script>
+<script src="jszip.min.js?v=20261209v"></script>
+<script src="prompt.js?v=20261209v"></script>
+<script src="demo.js?v=20261209v"></script>
+<script src="app.js?v=20261209v"></script>
 </body>
 </html>

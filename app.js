@@ -862,13 +862,28 @@ function parsePenalties(str) {
 }
 
 /* ---------------- Render: bảng soát ---------------- */
+// Khối "Mục bắt buộc nhập": TĐC cuối kỳ, căn cứ đình chỉ / lý do TĐC (luôn hiện, không cần mở bảng từng dòng)
+function batBuocHtml(m) {
+  const tdc = m.giai_doan.map((g, gi) => `<div class="hdr req-row"><b style="min-width:90px;display:inline-block">${STAGES[g.ma]}</b> ${tdcCkInput(g, gi)}</div>`).join("");
+  const rows = [];
+  m.giai_doan.forEach((g, gi) => g.muc.forEach((x, i) => {
+    if (x.gach_bo || g.ma === "XX" || !["DC", "TDC"].includes(x.nhom)) return;
+    const sel = x.nhom === "TDC"
+      ? `<select data-f="can_cu" class="${normTdc(x.can_cu) ? "" : "req-sel"}"><option value="">— chọn lý do TĐC (bắt buộc) —</option>${TDC_LD.map(c => `<option value="${c[0]}" ${normTdc(x.can_cu) === c[0] ? "selected" : ""}>${c[1]} (dòng ${g.ma === "DT" ? c[2] : c[3]})</option>`).join("")}</select>`
+      : `<select data-f="can_cu" class="${normCanCu(x.can_cu) ? "" : "req-sel"}"><option value="">— chọn căn cứ đình chỉ (bắt buộc) —</option>${DC_CC.map(c => `<option value="${c[0]}" ${normCanCu(x.can_cu) === c[0] ? "selected" : ""}>${c[1]} (dòng ${c[2]})</option>`).join("")}</select>`;
+    rows.push(`<tr data-g="${gi}" data-i="${i}"><td>${g.ma === "DT" ? "Điều tra" : "Truy tố"} – ${x.nhom === "DC" ? "Đình chỉ" : "Tạm đình chỉ"}</td><td>${esc(x.ten)} ${esc(x.dieu)}</td><td class="n">${fmt(x.vu, x.bc)}</td><td>${sel}</td></tr>`);
+  }));
+  return `<h3>Tạm đình chỉ tính đến cuối kỳ</h3>${tdc}
+    <h3>Căn cứ đình chỉ / lý do tạm đình chỉ</h3>${rows.length ? `<div class="wide"><table class="ed"><thead><tr><th>Loại</th><th>Vụ</th><th>Vụ/BC</th><th>Căn cứ / lý do</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<p class="hint">Tháng này không có vụ đình chỉ / tạm đình chỉ. Nếu có vụ đang TĐC được đình chỉ (hết thời hiệu…) thì mở "Xem / sửa từng dòng" để thêm dòng ĐC.</p>`}`;
+}
 function renderAll() {
   try { saveHc(M()); } catch (e) {}
   const m = M();
   $("#monthLabel").textContent = "Tháng " + (m.thang || "?");
   $("#warnings").innerHTML = m.nghi_van_chung.length ? `<div class="chk-bad"><b>AI lưu ý:</b><br>${m.nghi_van_chung.map(esc).join("<br>")}</div>` : "";
   checks(m, compute(m));   // đánh dấu trước các dòng nghi đọc sai để tô vàng
-  $("#stages").innerHTML = m.giai_doan.map((g, gi) => stageHtml(g, gi)).join("") + chuyenDeHtml(m) + hoatDongHtml(m) + dacBietHtml(m);
+  $("#stages").innerHTML = m.giai_doan.map((g, gi) => stageHtml(g, gi)).join("") + chuyenDeHtml(m);
+  $("#batbuoc").innerHTML = batBuocHtml(m) + hoatDongHtml(m) + dacBietHtml(m);
   bindEditors();
   bindHoatDong();
   bindDacBiet();
@@ -899,7 +914,6 @@ function stageHtml(g, gi) {
       ${["ts","cu","moi","gq","hc"].map(k => `<label>${{ts:"TS",cu:"Cũ",moi:"Mới",gq:"gq",hc:"H/c"}[k]} <input data-g="${gi}" data-h="${k}" value="${esc(td[k] || "")}" placeholder="v/bc"></label>`).join("")}
       ${td.khac ? `<span class="status">${esc(td.khac)}</span>` : ""}
     </div>
-    <div class="hdr req-row">${tdcCkInput(g, gi)}</div>
     <div class="wide"><table class="ed"><thead><tr><th>Nhóm</th><th>STT</th><th>Tên</th><th>Điều</th><th>Vụ</th><th>BC</th><th>Căn cứ</th><th>${g.ma === "XX" ? "Hình phạt từng bị cáo" : "Trả hồ sơ"}</th><th>Ghi chú</th><th title="Gạch bỏ">Gạch</th><th>${images.length ? `<button class="del" data-allimg="1" title="Xem ảnh các trang">🖼</button>` : ""}</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <button class="ghost add" data-add="${gi}">+ Thêm dòng</button>
@@ -931,7 +945,7 @@ function showPage(i) {
 }
 function bindEditors() {
   $$("#stages [data-allimg]").forEach(b => b.onclick = () => showPage(0));
-  $$("#stages tr[data-g]").forEach(tr => {
+  $$("#result tr[data-g]").forEach(tr => {
     const x = M().giai_doan[+tr.dataset.g].muc[+tr.dataset.i];
     $$("[data-f]", tr).forEach(inp => {
       inp.onchange = inp.oninput = () => {
@@ -946,9 +960,9 @@ function bindEditors() {
       };
     });
     const ib = $("[data-img]", tr); if (ib) ib.onclick = () => showPage(+ib.dataset.img);
-    $("[data-del]", tr).onclick = () => { M().giai_doan[+tr.dataset.g].muc.splice(+tr.dataset.i, 1); renderAll(); };
+    const dl = $("[data-del]", tr); if (dl) dl.onclick = () => { M().giai_doan[+tr.dataset.g].muc.splice(+tr.dataset.i, 1); renderAll(); };
   });
-  $$("#stages [data-h]").forEach(inp => inp.oninput = () => { M().giai_doan[+inp.dataset.g].tieu_de[inp.dataset.h] = inp.value;
+  $$("#result [data-h]").forEach(inp => inp.oninput = () => { M().giai_doan[+inp.dataset.g].tieu_de[inp.dataset.h] = inp.value;
     if (inp.dataset.h === "tdc_ck") { inp.closest("label").classList.toggle("empty", !vb(inp.value)); saveHc(M()); }
     recalc(); });
   $$("#stages [data-add]").forEach(b => b.onclick = () => {
@@ -1214,7 +1228,7 @@ function hoatDongHtml(m) {
       <td class="n">${b}</td><td class="w-n"><input type="number" min="0" data-hd="${k}" data-hf="kt" value="${H[k].kt}"></td>
       <td class="status">${o[k] ? `gợi ý ${o[k]} (${esc(ds[k].join(", "))})` : ""}</td></tr>`).join("");
   const ghIn = (k, ma, ten) => `<label class="req ${numOrNull(G[k]) === null ? "empty" : ""}">${ten} <b>*</b> (dòng ${ma}) <input type="number" min="0" data-gh="${k}" value="${G[k] ?? ""}" placeholder="${G.goiY?.[k] != null ? "gợi ý " + G.goiY[k] : "số vụ"}"></label>`;
-  return `<div class="stage"><h3>5. Hoạt động điều tra & gia hạn <span style="color:#b00020">bắt buộc kiểm tra</span></h3>
+  return `<div class="stage"><h3>Hoạt động điều tra & gia hạn <span style="color:#b00020">bắt buộc kiểm tra</span></h3>
     <p class="hint">Số lần CQĐT tiến hành hoạt động điều tra mà KSV trực tiếp kiểm sát (Biểu 02 dòng 167 = tổng các dòng dưới). Trang tự điền theo loại tội của các vụ khởi tố mới (trộm cắp, cố ý gây thương tích, giao thông → khám nghiệm hiện trường; giết người, vô ý làm chết người → khám nghiệm tử thi; ma túy, vũ khí, đánh bạc → khám xét) – sửa lại theo thực tế.
     ${tnGt.length ? `<br><b>Vụ giao thông (Điều 260): ${esc(tnGt.join(", "))}</b> – nếu có người chết thì cộng thêm khám nghiệm tử thi.` : ""}</p>
     <div class="wide"><table class="ed"><thead><tr><th>Hoạt động</th><th>Dòng</th><th>Số lần</th><th>Dòng</th><th>Tr.đó không tham gia</th><th>Gợi ý theo vụ mới</th></tr></thead><tbody>${rows}
@@ -1226,9 +1240,9 @@ function hoatDongHtml(m) {
 }
 function bindHoatDong() {
   const m = M();
-  $$("#stages [data-hd]").forEach(inp => inp.oninput = () => { m.hoat_dong[inp.dataset.hd][inp.dataset.hf] = toInt(inp.value); $("#hdTong").textContent = hdTotal(m); recalc(); });
+  $$("#result [data-hd]").forEach(inp => inp.oninput = () => { m.hoat_dong[inp.dataset.hd][inp.dataset.hf] = toInt(inp.value); $("#hdTong").textContent = hdTotal(m); recalc(); });
   const ok = $("#hdOk"); if (ok) ok.onchange = () => { m.hd_xac_nhan = ok.checked; ok.closest("label").classList.toggle("empty", !ok.checked); recalc(); };
-  $$("#stages [data-gh]").forEach(inp => inp.oninput = () => { m.gia_han[inp.dataset.gh] = inp.value; inp.closest("label").classList.toggle("empty", numOrNull(inp.value) === null); recalc(); });
+  $$("#result [data-gh]").forEach(inp => inp.oninput = () => { m.gia_han[inp.dataset.gh] = inp.value; inp.closest("label").classList.toggle("empty", numOrNull(inp.value) === null); recalc(); });
 }
 function hdLines(m) {
   ensureHd(m);
@@ -1254,7 +1268,7 @@ function hdChecks(m, r, out) {
   [["DT", r.DT.L, "136–140/142–146"], ["TT", r.TT.L, "327–331/333–337"]].forEach(([st, L, dong]) => L.filter(x => x.nhom === "TDC").forEach(x => {
     if (!normTdc(x.can_cu)) out.push({ ok: false, st, msg: `<b style="color:#b00020">Tạm đình chỉ chưa có lý do</b>: vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b> ${fmt(x.vu, x.bc)} – chọn lý do ở cột "Căn cứ" (điểm a/b/c K1 Đ229, bất khả kháng, lý do khác → dòng ${dong}).` });
   }));
-  if (!m.hd_xac_nhan) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa kiểm tra hoạt động điều tra</b> (khám nghiệm hiện trường, tử thi, khám xét… – dòng 167–181). Xem mục 5, sửa số rồi đánh dấu "Đã kiểm tra".` });
+  if (!m.hd_xac_nhan) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa kiểm tra hoạt động điều tra</b> (khám nghiệm hiện trường, tử thi, khám xét… – dòng 167–181). Xem mục Hoạt động điều tra, sửa số rồi đánh dấu "Đã kiểm tra".` });
   const G = m.gia_han, thieu = [["l1", "lần 1"], ["l2", "lần 2"], ["l3", "lần 3"], ["tt", "truy tố"]].filter(([k]) => numOrNull(G[k]) === null).map(([, t]) => t);
   if (thieu.length) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa nhập số vụ gia hạn</b> (${thieu.join(", ")}) – dòng 249–252 và 351. Không có thì nhập 0.${G.goiY?.l1 != null ? ` Sổ có ghi chú gia hạn điều tra ${G.goiY.l1} vụ.` : ""}` });
 }
@@ -1397,13 +1411,13 @@ function dacBietHtml(m) {
   const inp = ([k, bieu, ma, ten]) => `<label class="req ${numOrNull(D[k]) === null ? "empty" : ""}" style="display:block;margin:4px 0">${esc(ten)} <b>*</b> (Biểu ${bieu} dòng ${ma})
       <input type="number" min="0" data-db="${k}" value="${D[k] ?? ""}" placeholder="${gy[k] != null ? "gợi ý " + gy[k] : "số vụ"}" style="width:80px"></label>`;
   const cd = (m.chuyen_de || []).filter(c => /TD|PTRKN|tr[oọ]ng đi[eể]m|r[uú]t kinh|tr[uự]c tuy[eế]n/i.test(`${c.loai} ${c.noi_dung}`));
-  return `<div class="stage"><h3>6. Án trọng điểm, phiên tòa rút kinh nghiệm, xét xử trực tuyến <span style="color:#b00020">bắt buộc kiểm tra</span></h3>
+  return `<div class="stage"><h3>Án trọng điểm, phiên tòa rút kinh nghiệm, xét xử trực tuyến <span style="color:#b00020">bắt buộc kiểm tra</span></h3>
     <p class="hint">Nhập số theo sổ / sổ thụ lý; không có thì nhập 0. ${cd.length ? `<b style="color:#b00020">Sổ có ghi chú: ${cd.map(c => esc(c.noi_dung)).join("; ")}</b>` : "Sổ tháng này không thấy ghi chú về án trọng điểm, phiên tòa rút kinh nghiệm hay xét xử trực tuyến."}</p>
     ${DB.map(inp).join("")}</div>`;
 }
 function bindDacBiet() {
   const m = M();
-  $$("#stages [data-db]").forEach(inp => inp.oninput = () => { m.dac_biet[inp.dataset.db] = inp.value; inp.closest("label").classList.toggle("empty", numOrNull(inp.value) === null); recalc(); });
+  $$("#result [data-db]").forEach(inp => inp.oninput = () => { m.dac_biet[inp.dataset.db] = inp.value; inp.closest("label").classList.toggle("empty", numOrNull(inp.value) === null); recalc(); });
 }
 function dbLines(m, bieu) {
   ensureDb(m);
@@ -1413,7 +1427,7 @@ function dbChecks(m, out) {
   ensureDb(m);
   const gy = goiYDacBiet(m);
   const thieu = DB.filter(([k]) => numOrNull(m.dac_biet[k]) === null);
-  if (thieu.length) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa nhập án trọng điểm / phiên tòa rút kinh nghiệm / xét xử trực tuyến</b>: ${thieu.map(d => `${d[3].trim()} (dòng ${d[2]})`).join("; ")}. Không có thì nhập 0 (mục 6).` });
+  if (thieu.length) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa nhập án trọng điểm / phiên tòa rút kinh nghiệm / xét xử trực tuyến</b>: ${thieu.map(d => `${d[3].trim()} (dòng ${d[2]})`).join("; ")}. Không có thì nhập 0 (mục Án trọng điểm).` });
   Object.entries(gy).forEach(([k, v]) => { const d = DB.find(x => x[0] === k), n = numOrNull(m.dac_biet[k]); if (v != null && n !== null && n !== v) out.push({ ok: "warn", msg: `${d[3].trim()}: nhập ${n} nhưng ghi chú sổ ghi ${v} – kiểm tra lại.` }); });
 }
 
