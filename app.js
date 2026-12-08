@@ -536,12 +536,32 @@ function normalize(j) {
         return x; }).map(x => ({ nhom: x.nhom, stt: x.stt || "", ten: x.ten || "", dieu: String(x.dieu || "").trim(),
         vu: toInt(x.vu), bc: toInt(x.bc), can_cu: x.can_cu || "", hinh_phat: x.hinh_phat || "", chua_nhan_lai: x.chua_nhan_lai ?? (x.nhom === "TRA_DT"),
         toa_tra: !!x.toa_tra, gach_bo: !!x.gach_bo, ghi_chu: x.ghi_chu || "", nghi_van: x.nghi_van || "", trang: x.trang }));
+      repairColumns(g);
       return g;
     });
     m.chuyen_de = m.chuyen_de || [];
     m.nghi_van_chung = m.nghi_van_chung || [];
   });
   return { cac_thang: months };
+}
+// Trang sổ chia 2 cột: danh sách H/c bắt đầu ở cột trái rồi chạy tiếp sang cột phải (số thứ tự nối tiếp),
+// AI hay gán phần cột phải vào mục gq/Mới nằm phía trên. Dòng có số thứ tự vượt số vụ sổ ghi ở tiêu đề
+// mục đó và chưa có trong danh sách H/c → trả về H/c.
+const GQ_CODES = { DT: ["KTDT", "KTDT_L", "DC", "TDC", "CDI"], TT: ["TT", "TT_L", "TT_TC", "DC", "TDC", "TRA_DT", "CDI"], XX: ["XX", "DC", "TDC", "TA_TRA", "CDI"] };
+function repairColumns(g) {
+  const hc = g.muc.filter(x => x.nhom === "HC"), hcSo = vb(g.tieu_de.hc);
+  if (!hc.length && !hcSo) return;
+  const n = x => parseInt(String(x.stt).replace(/\D+/g, ""), 10);
+  const hcStt = new Set(hc.map(n).filter(v => !isNaN(v)));
+  [[GQ_CODES[g.ma], vb(g.tieu_de.gq)], [["M", "HL"], vb(g.tieu_de.moi)]].forEach(([codes, so]) => {
+    if (!so) return;
+    const rows = g.muc.filter(x => codes.includes(x.nhom) && !x.gach_bo);
+    if (rows.length <= so.v) return;
+    rows.filter(x => n(x) > so.v && !hcStt.has(n(x))).forEach(x => {
+      x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Tự chuyển từ ${CODE[x.nhom]} sang H/c: số thứ tự ${x.stt} vượt số vụ sổ ghi (${so.v}), nối tiếp danh sách H/c ở cột bên`;
+      x.nhom = "HC"; hcStt.add(n(x));
+    });
+  });
 }
 const toInt = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
 function vb(s) { const m = String(s || "").match(/(\d+)\s*(?:\/|v)\s*(\d+)/i); return m ? { v: +m[1], b: +m[2] } : null; }
@@ -871,11 +891,6 @@ function checks(m, r) {
     const lai = r.TT.L.some(y => key(y) === key(x) && /TT/.test(y.nhom)), nhan = r.XX.L.some(y => key(y) === key(x) && y.nhom === "DTBS");
     if (lai && !nhan) out.push({ ok: false, st: "XX", msg: `Vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b>: Tòa trả rồi VKS truy tố lại ngay trong tháng – phần Xét xử cần thêm dòng ĐTBS (Tòa nhận lại, Biểu 03 dòng 3/7) và Biểu 10 cột Tòa trả vẫn phải ghi vụ này.` });
   });
-  { // Biểu 04 phải đủ bị cáo theo từng điều như Biểu 03/10
-    const by = {}; r.XX.L.filter(isIn("XX")).forEach(x => { const d = x.dieu || "?"; (by[d] ||= [0, 0]); by[d][0] += x.bc; by[d][1] += parsePenalties(x.hinh_phat).filter(p => p.main).length; });
-    const thieu = Object.entries(by).filter(([, [a, b]]) => b < a);
-    if (thieu.length) out.push({ ok: false, st: "XX", msg: `Biểu 04 sẽ thiếu bị cáo ở: ${thieu.map(([d, [a, b]]) => `Điều ${esc(d)} (${b}/${a} có hình phạt)`).join(", ")} – Biểu 03, Biểu 10 vẫn đếm đủ nên tổng Biểu 04 sẽ lệch. Bổ sung hình phạt trước khi nhập.` });
-  }
   { // phục hồi: số bị can theo danh sách, không chuyển sang Mới
     const ph = r.DT.ph; if (ph.v && ph.b < ph.v) out.push({ ok: "warn", st: "DT", msg: `Phục hồi ${fmt(ph.v, ph.b)}: ít bị can hơn số vụ – kiểm tra lại; bị can của vụ phục hồi nhập dòng 69, không nhập vào dòng 72 (Mới).` });
   }
@@ -885,7 +900,7 @@ function checks(m, r) {
   if (r.TT.tra.v && !r.DT.dtbs.v) out.push({ ok: false, msg: `Truy tố có vụ trả hồ sơ cho CQĐT nhưng phần Điều tra chưa có dòng ĐTBS (nhận lại để ĐTBS – dòng 59/66).` });
   if (r.XX.tra.v && !r.TT.dtbsta.v) out.push({ ok: false, msg: `Xét xử có vụ Tòa trả hồ sơ nhưng phần Truy tố chưa có dòng ĐTBS-TA (dòng 262/267).` });
   const xxPen = r.XX.L.filter(isIn("XX"));
-  xxPen.forEach(x => { const n = parsePenalties(x.hinh_phat).length; if (n !== x.bc) out.push({ ok: false, msg: `Hình phạt vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b>: ${n} bị cáo có hình phạt / ${x.bc} bị cáo (Biểu 04 sẽ thiếu).` }); });
+  xxPen.forEach(x => { const n = parsePenalties(x.hinh_phat).length; if (n !== x.bc) out.push({ ok: false, msg: `Hình phạt vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b>: ${n} bị cáo có hình phạt / ${x.bc} bị cáo (Biểu 04 sẽ thiếu – sổ không ghi thì nhập tay vào ô Hình phạt, ví dụ "18th tù", "12th treo").` }); });
   const dc91 = [...r.DT.L, ...r.TT.L].filter(x => x.nhom === "DC" && /91/.test(x.can_cu));
   if (dc91.length && !m.chuyen_de.some(c => /CTN|CH/i.test(c.loai))) out.push({ ok: false, msg: `Có đình chỉ K2 Đ91 (xử lý chuyển hướng) nhưng chưa ghi chú CTN/CH – nhớ đưa vào Biểu 13 và 13.2 (ghi biện pháp).` });
   return out;

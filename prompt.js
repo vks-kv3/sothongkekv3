@@ -18,6 +18,7 @@ Bạn nhận ảnh chụp các trang "Sổ số liệu tháng" viết tay của 
 - Một vụ thường xuất hiện ở nhiều danh sách (đề nghị truy tố ở Điều tra = Mới ở Truy tố; truy tố = Mới ở Xét xử) với CÙNG số bị can – dùng điều này để đọc cho đúng.
 
 ## Các kiểu ghi THỰC TẾ trong sổ (rút ra từ sổ tháng 01–11/2026) – đọc theo đúng cách sau
+- TRANG CHIA 2 CỘT: một mục (Mới, gq, H/c) bắt đầu ở cột trái rồi chạy tiếp sang cột phải NGANG HÀNG với nó; danh sách cũng có thể tiếp sang đầu trang ảnh sau. Xác định một dòng thuộc mục nào bằng SỐ THỨ TỰ NỐI TIẾP, không phải bằng vị trí: ví dụ H/c ở cột trái đánh số 1–12 thì các dòng 16–27 ở cột phải ngang hàng (và 13–15, 28–33 đầu trang sau) cũng là H/c, dù phía trên cột phải là danh sách gq. Số dòng của mỗi mục phải xấp xỉ số vụ ghi ở tiêu đề mục đó (gq 14 vụ thì không thể có 30 dòng gq).
 - Số tiêu đề bị sửa: "TS: 33/47 34/49", "40/68 67", "Ms: 5/5 + 1/1 + 1/0 = 7/6 + 0/1 = 7/7 + 1/1 = 8/9" → lấy SỐ CUỐI CÙNG không bị gạch (34/49; 40/67; 8/9) và chép cả chuỗi vào "khac" của dòng TD. Số bị bôi trắng (bút xóa) thì bỏ qua, lấy số viết đè/ghi bên cạnh.
 - Dòng tiêu đề có ngoặc giải thích: "gq: 10/19 (KTĐT: 9/18; XLCH-ĐC: 1/1)", "gq: 10/22 (KTĐT: 10/18 + đình chỉ 0/4 bị can)", "gq: 22/43 (XX: 20/38; Trả: 2/5)", "TS: 12/21 + 1/4 = 13/25" → gq/ts lấy số tổng cuối; chi tiết trong ngoặc chép vào "khac".
 - "H/c: 8/10 (cụ thể như sổ tuần 22–28)" = sổ KHÔNG liệt kê danh sách H/c → chỉ ghi số, không tạo dòng HC.
