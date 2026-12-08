@@ -175,68 +175,105 @@ function status(msg, bad) { $("#status").innerHTML = msg; $("#status").style.col
 const MODEL_GONE = /no longer available|not found|not supported|deprecated|is not available|unknown model/i;
 const BUSY = /high demand|overloaded|unavailable|try again later|RESOURCE_EXHAUSTED|rate limit|quota/i;
 const FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"];
+/* ---- Hạn mức lượt gọi (khóa miễn phí: mỗi mẫu ~20 lượt/ngày) ---- */
+const today = () => new Date().toISOString().slice(0, 10);
+function quotaState() {
+  let q = {}; try { q = JSON.parse(localStorage.getItem("stk_kv3_quota") || "{}"); } catch (e) {}
+  if (q.date !== today()) q = { date: today(), used: {}, out: [] };
+  return q;
+}
+function saveQuota(q) { try { localStorage.setItem("stk_kv3_quota", JSON.stringify(q)); } catch (e) {} showQuota(); }
+function countCall(model) { const q = quotaState(); q.used[model] = (q.used[model] || 0) + 1; saveQuota(q); }
+function markOut(model) { const q = quotaState(); if (!q.out.includes(model)) q.out.push(model); saveQuota(q); }
+const isOut = m => quotaState().out.includes(m);
+function showQuota() {
+  const q = quotaState(), el = $("#quotaInfo"); if (!el) return;
+  const parts = Object.entries(q.used).map(([m, n]) => `${m}: ${n}${q.out.includes(m) ? " (hết lượt)" : ""}`);
+  el.textContent = parts.length ? `Lượt đã dùng hôm nay – ${parts.join(" · ")}` : "";
+}
+const DAILY = /per day|daily|PerDay|per_day/i;
+// Chạy một yêu cầu, tự đổi mẫu khi mẫu đang quá tải, không còn hoặc đã hết lượt trong ngày.
+async function withFallback(fn, onSwitch) {
+  let model = ($("#model").value || DEFAULT_MODEL).trim();
+  let candidates = null;
+  const tried = new Set();
+  if (isOut(model)) {
+    candidates = [...new Set([model, ...(await listModels()), ...FALLBACK_MODELS])];
+    const alt = candidates.find(x => !isOut(x));
+    if (alt) { model = alt; $("#model").value = alt; }
+  }
+  while (true) {
+    tried.add(model);
+    try {
+      countCall(model);
+      const r = await fn(model);
+      try { localStorage.setItem(LS.model, model); } catch (_) {}
+      return { r, model };
+    } catch (e) {
+      const daily = DAILY.test(e.message) || (e.status === 429 && /quota/i.test(e.message) && /free_tier|FreeTier/i.test(e.message));
+      if (daily) markOut(model);
+      if (!(daily || BUSY.test(e.message) || MODEL_GONE.test(e.message) || e.status === 429 || e.status >= 500)) throw e;
+      candidates = candidates || [...new Set([model, ...(await listModels()), ...FALLBACK_MODELS])];
+      const next = candidates.find(x => !tried.has(x) && !isOut(x));
+      if (!next) {
+        if (daily || quotaState().out.length) throw new Error("Đã hết lượt gọi miễn phí trong ngày của các mẫu Gemini với khóa này. Lượt sẽ được cấp lại vào ngày mai (khoảng 14–15 giờ chiều giờ Việt Nam), hoặc bật thanh toán cho khóa ở aistudio.google.com để không bị giới hạn 20 lượt/ngày.");
+        throw e;
+      }
+      if (onSwitch) onSwitch(model, next, daily);
+      model = next; $("#model").value = next;
+    }
+  }
+}
+
+/* ---- Đọc sổ ---- */
 $("#btnRead").onclick = async () => {
   if (!apiKey()) { status("Chưa có API key – vào tab <b>Cài đặt</b> để nhập.", true); $$(".tabs button")[2].click(); return; }
-  let model = ($("#model").value || DEFAULT_MODEL).trim();
+  const mode = $("#readMode").value;
+  try { localStorage.setItem("stk_kv3_mode", mode); } catch (_) {}
   $("#btnRead").disabled = true;
   const t0 = Date.now(), n = images.length;
-  let done = 0;
-  const tick = () => status(`<span class="spin"></span> Đang đọc song song ${n} trang bằng ${esc(model)}… đã xong ${done}/${n} (${Math.round((Date.now() - t0) / 1000)} giây)`);
+  let done = 0, label = "";
+  const sec = () => Math.round((Date.now() - t0) / 1000);
+  const tick = () => status(`<span class="spin"></span> ${mode === "one" ? `Đang đọc ${n} trang trong 1 lượt` : `Đang đọc song song ${n} trang… đã xong ${done}/${n}`} ${label} (${sec()} giây)`);
   const timer = setInterval(tick, 1000); tick();
+  const onSwitch = (a, b, daily) => { label = `– ${esc(a)} ${daily ? "hết lượt hôm nay" : "đang quá tải"}, chuyển sang ${esc(b)}`; tick(); };
   try {
-    // Mỗi trang một yêu cầu, chạy song song; trang sau kèm ảnh nhỏ của trang trước để AI biết đang ở phần nào.
-    const pageParts = i => {
+    let results, model;
+    if (mode === "one") {
+      // Gộp cả tháng: 1 lượt gọi, AI thấy đủ các trang nên xếp đúng phần các dòng ở trang nối tiếp.
       const parts = [];
-      if (i > 0) {
-        parts.push({ text: `ẢNH THAM KHẢO – trang ${i} (trang liền trước), KHÔNG chép ảnh này, chỉ dùng để biết trang cần chép đang tiếp nối phần nào (Điều tra/Truy tố/Xét xử) và mục nào (Mới, gq, H/c…), tháng nào:` });
-        parts.push({ inline_data: { mime_type: "image/jpeg", data: images[i - 1].ctx } });
-      }
-      parts.push({ text: `TRANG CẦN CHÉP – trang ${i + 1}/${n}. Chỉ chép nội dung trang này. Nếu đầu trang là phần tiếp nối (không có tiêu đề), xếp các dòng vào đúng giai đoạn và nhóm đang dở ở trang trước; ghi "thang" theo tháng của trang trước nếu trang này không có tiêu đề tháng.` });
-      parts.push({ inline_data: { mime_type: "image/jpeg", data: images[i].b64 } });
-      return parts;
-    };
-    // Danh sách mẫu dự phòng: mẫu đang chọn trước, rồi các mẫu Flash/Pro khác mà khóa được dùng.
-    let candidates = null, active = model;
-    const getCandidates = async () => {
-      if (!candidates) {
-        const listed = await listModels();
-        candidates = [...new Set([model, ...listed, ...FALLBACK_MODELS])];
-      }
-      return candidates;
-    };
-    const runOne = async i => {
-      let lastErr;
-      const tried = new Set();
-      while (true) {
-        const m = active;
-        tried.add(m);
-        try {
-          const r = await gemini(m, pageParts(i));
-          (r?.cac_thang || []).forEach(mm => (mm.giai_doan || []).forEach(gg => (gg.muc || []).forEach(x => { x.trang = i; })));
-          done++; tick(); return r;
-        } catch (e) {
-          lastErr = e;
-          if (!(BUSY.test(e.message) || MODEL_GONE.test(e.message) || e.status === 429 || e.status >= 500)) throw e;
-          if (/per day|daily/i.test(e.message)) throw e;
-          const next = (await getCandidates()).find(x => !tried.has(x));
-          if (!next) throw lastErr;
-          if (active === m) {           // trang đầu tiên gặp lỗi đổi mẫu cho cả lượt
-            active = next; model = next; $("#model").value = next;
-            status(`<span class="spin"></span> Mẫu ${esc(m)} đang quá tải, chuyển sang ${esc(next)}…`);
-          }
+      images.forEach((im, i) => { parts.push({ text: `Ảnh trang ${i + 1}/${n}:` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: im.b64 } }); });
+      parts.push({ text: `Đây là ${n} trang liên tiếp của sổ số liệu thống kê, theo đúng thứ tự. Hãy chép lại toàn bộ theo quy ước và định dạng dòng. Mỗi khi bắt đầu chép nội dung của một trang ảnh mới, ghi dòng TRANG|số thứ tự ảnh (ví dụ TRANG|2). Dòng ở đầu một trang thường là phần tiếp nối của trang trước – xếp vào đúng phần và mục đang dở.` });
+      const out = await withFallback(m => gemini(m, parts), onSwitch);
+      results = [out.r]; model = out.model; done = n;
+    } else {
+      // Song song từng trang: nhanh hơn nhưng tốn n lượt; trang sau kèm ảnh nhỏ của trang trước làm ngữ cảnh.
+      const pageParts = i => {
+        const parts = [];
+        if (i > 0) {
+          parts.push({ text: `ẢNH THAM KHẢO – trang ${i} (trang liền trước), KHÔNG chép ảnh này, chỉ dùng để biết trang cần chép đang tiếp nối phần nào (Điều tra/Truy tố/Xét xử) và mục nào (Mới, gq, H/c…), tháng nào:` });
+          parts.push({ inline_data: { mime_type: "image/jpeg", data: images[i - 1].ctx } });
         }
-      }
-    };
-    const results = await pool(images.map((_, i) => () => runOne(i)), n > 12 ? 4 : 6);
-    if (active !== ($("#model").dataset.saved || "")) { try { localStorage.setItem(LS.model, active); } catch (_) {} }
+        parts.push({ text: `TRANG CẦN CHÉP – trang ${i + 1}/${n}. Chỉ chép nội dung trang này. Nếu đầu trang là phần tiếp nối (không có tiêu đề), xếp các dòng vào đúng giai đoạn và nhóm đang dở ở trang trước; ghi "thang" theo tháng của trang trước nếu trang này không có tiêu đề tháng.` });
+        parts.push({ inline_data: { mime_type: "image/jpeg", data: images[i].b64 } });
+        return parts;
+      };
+      results = await pool(images.map((_, i) => async () => {
+        const out = await withFallback(m => gemini(m, pageParts(i)), onSwitch);
+        model = out.model;
+        (out.r?.cac_thang || []).forEach(mm => (mm.giai_doan || []).forEach(gg => (gg.muc || []).forEach(x => { if (x.trang === undefined) x.trang = i; })));
+        done++; tick(); return out.r;
+      }), n > 12 ? 4 : 6);
+    }
     setData(normalize(mergePages(results)));
     clearInterval(timer);
-    status(`Đã đọc xong ${n} trang trong ${Math.round((Date.now() - t0) / 1000)} giây. Hãy soát lại từng dòng ở bước 2.`);
-    if (stagesToFix().length) await recheck(true, model);
+    status(`Đã đọc xong ${n} trang trong ${sec()} giây. Hãy soát lại từng dòng ở bước 2.`);
+    if (stagesToFix().length) await recheck(true);
   } catch (e) {
     status("Lỗi: " + esc(e.message), true);
-  } finally { clearInterval(timer); updateReadBtn(); }
+  } finally { clearInterval(timer); updateReadBtn(); showQuota(); }
 };
+
 // chạy tối đa `limit` việc cùng lúc, giữ đúng thứ tự kết quả
 async function pool(tasks, limit) {
   const out = new Array(tasks.length); let next = 0;
@@ -345,13 +382,14 @@ async function geminiOnce(model, parts, { mode, schema, think }) {
 }
 // Chuyển kết quả dạng dòng gọn thành cấu trúc dữ liệu; trả null nếu không nhận ra dòng nào
 function parseLines(text) {
-  const months = []; let cur = null, n = 0;
+  const months = []; let cur = null, n = 0, page;
   const month = t => { cur = { thang: t || (cur && cur.thang) || "", giai_doan: [], chuyen_de: [], nghi_van_chung: [] }; months.push(cur); };
   const stage = ma => { if (!cur) month(""); let g = cur.giai_doan.find(x => x.ma === ma); if (!g) { g = { ma, tieu_de: {}, muc: [] }; cur.giai_doan.push(g); } return g; };
   text.replace(/```\w*/g, "").split(/\r?\n/).forEach(raw => {
     const line = raw.trim(); if (!line) return;
     const f = line.split("|").map(x => x.trim());
     const tag = f[0].toUpperCase();
+    if (tag === "TRANG") { page = Math.max(0, toInt(f[1]) - 1); return; }
     if (tag === "THANG") { const t = f[1] || ""; if (!cur || (cur.thang && t && cur.thang !== t)) month(t); else if (t) cur.thang = t; n++; }
     else if (tag === "TD" && STAGES[f[1]]) {
       const g = stage(f[1]); ["ts", "cu", "moi", "gq", "hc", "khac"].forEach((k, i) => { if (f[i + 2]) g.tieu_de[k] = f[i + 2]; }); n++;
@@ -359,7 +397,7 @@ function parseLines(text) {
       const co = (f[10] || "").toUpperCase();
       stage(f[1]).muc.push({ nhom: f[2], stt: f[3] || "", ten: f[4] || "", dieu: f[5] || "", vu: toInt(f[6]), bc: toInt(f[7]),
         can_cu: f[8] || "", hinh_phat: f[9] || "", gach_bo: co.includes("X"), chua_nhan_lai: co.includes("C") || undefined, toa_tra: co.includes("T"),
-        ghi_chu: f[11] || "", nghi_van: f.slice(12).join(" ") || "" });
+        ghi_chu: f[11] || "", nghi_van: f.slice(12).join(" ") || "", trang: page });
       n++;
     } else if (tag === "CD") { if (!cur) month(""); cur.chuyen_de.push({ loai: f[1] || "KHAC", noi_dung: f.slice(2).join(" | ") }); n++; }
     else if (tag === "NV") { if (!cur) month(""); cur.nghi_van_chung.push(f.slice(1).join(" | ")); n++; }
@@ -383,10 +421,9 @@ function stageLines(m, st) {
 }
 // Đọc lại: gửi TẤT CẢ các trang của tháng trong một lần, kèm kết quả lần đầu của cả 3 phần,
 // để AI xếp lại đúng phần các dòng nằm ở trang nối tiếp và sửa chữ số đọc sai.
-async function recheck(auto, modelArg) {
+async function recheck(auto) {
   const todo = stagesToFix();
   if (!todo.length) return;
-  const model = (modelArg || $("#model").value || DEFAULT_MODEL).trim();
   const m = M(), t0 = Date.now();
   const sts = todo.map(x => x.st);
   const names = sts.map(st => STAGE_NAME[st]).join(", ");
@@ -404,7 +441,7 @@ Nguyên nhân hay gặp: dòng ở đầu một trang là phần tiếp nối c�
 Hãy đọc lại từ đầu, theo đúng thứ tự trang, và trả về TOÀN BỘ lại các phần: ${names} – gồm dòng THANG, dòng TD và mọi dòng R của các phần đó, theo đúng định dạng dòng. Mỗi vụ chỉ một dòng. Không trả về phần khác.` });
   let fixed = [], err = "";
   try {
-    const res = await gemini(model, parts, true);
+    const res = (await withFallback(mm => gemini(mm, parts, true), (a, b, d) => msg(`<span class="spin"></span> ${esc(a)} ${d ? "hết lượt hôm nay" : "đang quá tải"}, chuyển sang ${esc(b)}…`))).r;
     const mm = (res.cac_thang || []).find(x => !x.thang || x.thang === m.thang) || (res.cac_thang || [])[0];
     const norm = mm && normalize({ cac_thang: [{ thang: m.thang, giai_doan: mm.giai_doan || [] }] }).cac_thang[0];
     sts.forEach(st => {
@@ -970,5 +1007,6 @@ $("#quyuocBox").innerHTML = `
 <h3>Kiểm tra trước khi Lưu</h3>
 <p>ĐT: 77 = 57+58+59+60−61+62+71+73−75; 154 = 77−83−134 · TT: 280 = 260+261+262+263−264+270+272+274−276−278; 344 = 280−282−326 · XX: 17 = 1+2+3+4+9−15; 84 = 17−22−52−70 · Cũ tháng này = H/c tháng trước · Tổng Biểu 04 = Biểu 03 dòng 35.</p>`;
 
-loadSettings(); updateReadBtn();
+loadSettings(); updateReadBtn(); showQuota();
+try { const md = localStorage.getItem("stk_kv3_mode"); if (md) $("#readMode").value = md; } catch (e) {}
 })();

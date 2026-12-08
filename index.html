@@ -41,11 +41,16 @@
     </div>
     <div id="thumbs" class="thumbs"></div>
     <div class="row">
+      <select id="readMode" title="Cách gửi ảnh cho AI">
+        <option value="one">Gộp cả tháng – 1 lượt (tiết kiệm lượt, đọc đúng phần hơn)</option>
+        <option value="par">Song song từng trang – nhanh hơn, tốn lượt</option>
+      </select>
       <button id="btnRead" class="primary" disabled>Đọc sổ bằng AI</button>
       <button id="btnDemo" class="ghost">Xem dữ liệu mẫu (T11/2026)</button>
       <label class="ghost file-btn">Mở bản JSON đã lưu<input type="file" id="fileJson" accept=".json,application/json" hidden></label>
       <span id="status" class="status"></span>
     </div>
+    <div id="quotaInfo" class="status" style="margin-top:6px"></div>
   </div>
 
   <div id="result" hidden>
