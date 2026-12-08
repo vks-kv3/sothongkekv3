@@ -1,0 +1,611 @@
+/* Ghi chép sổ số liệu thống kê – VKSND KV3 Quảng Trị
+   Toàn bộ xử lý chạy trên trình duyệt; chỉ ảnh được gửi tới Gemini API. */
+(() => {
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+const STAGES = { DT: "1. Điều tra", TT: "2. Truy tố", XX: "3. Xét xử" };
+const NHOM = {
+  DT: { M:"M – Mới khởi tố", M_BC:"M-bc – Khởi tố bổ sung bị can", DTBS:"ĐTBS – Nhận lại để ĐTBS (VKS trả)", DTL:"ĐTL – Điều tra lại", PH:"PH – Phục hồi", TACH:"T – Tách vụ", NHAP:"N – Nhập vụ", CD:"CĐ – Nơi khác chuyển đến", CDI:"CĐi – Chuyển đi", KTDT:"KTĐT – Đề nghị truy tố", KTDT_L:"KTĐT-L – Đề nghị truy tố lại sau ĐTBS", DC:"ĐC – Đình chỉ", TDC:"TĐC – Tạm đình chỉ", HC:"H/c – Còn lại", KHAC:"Khác" },
+  TT: { M:"M – Mới thụ lý", HL:"HL – CQĐT hoàn lại sau ĐTBS", DTBS_TA:"ĐTBS-TA – Nhận lại do Tòa trả", PH:"PH – Phục hồi", TACH:"T – Tách vụ", NHAP:"N – Nhập vụ", CD:"CĐ – Chuyển đến", CDI:"CĐi – Chuyển đi", TT:"TT – Truy tố", TT_L:"TT-L – Truy tố lại (Tòa đã trả)", TT_TC:"TT-TC – Truy tố vụ cấp trên phân công", DC:"ĐC – Đình chỉ", TDC:"TĐC – Tạm đình chỉ", TRA_DT:"TRẢ-ĐT – VKS trả CQĐT để ĐTBS", HC:"H/c – Còn lại", KHAC:"Khác" },
+  XX: { M:"M – Mới thụ lý", TC:"TC – VKS tỉnh phân công", DTBS:"ĐTBS – VKS chuyển lại sau ĐTBS", HX:"HX – Hủy án xét xử lại", PH:"PH – Phục hồi xét xử", XX:"XX – Đã xét xử", DC:"ĐC – Tòa đình chỉ", TDC:"TĐC – Tòa tạm đình chỉ", TA_TRA:"TA-TRẢ – Tòa trả hồ sơ ĐTBS", CDI:"CĐi – Chuyển đi", HC:"H/c – Còn lại", KHAC:"Khác" }
+};
+const CODE = { M:"M", M_BC:"M-bc", DTBS:"ĐTBS", DTL:"ĐTL", PH:"PH", TACH:"T", NHAP:"N", CD:"CĐ", CDI:"CĐi", KTDT:"KTĐT", KTDT_L:"KTĐT-L", DC:"ĐC", TDC:"TĐC", HC:"H/c", HL:"HL", DTBS_TA:"ĐTBS-TA", TT:"TT", TT_L:"TT-L", TT_TC:"TT-TC", TRA_DT:"TRẢ-ĐT", TC:"TC", HX:"HX", XX:"XX", TA_TRA:"TA-TRẢ", KHAC:"Khác" };
+
+let images = [];      // {name, dataUrl, b64}
+let data = null;      // {cac_thang:[...]}
+let cur = 0;          // tháng đang xem
+let bieuTab = "b02";
+
+/* ---------------- Tabs ---------------- */
+$$(".tabs button").forEach(b => b.onclick = () => {
+  $$(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  $$(".tab").forEach(t => t.classList.toggle("on", t.id === "tab-" + b.dataset.tab));
+});
+$$(".subtabs button").forEach(b => b.onclick = () => {
+  bieuTab = b.dataset.b;
+  $$(".subtabs button").forEach(x => x.classList.toggle("on", x === b));
+  renderBieu();
+});
+
+/* ---------------- Cài đặt ---------------- */
+const LS = { key: "stk_kv3_key", model: "stk_kv3_model" };
+function loadSettings() {
+  try {
+    $("#apiKey").value = localStorage.getItem(LS.key) || "";
+    $("#model").value = localStorage.getItem(LS.model) || "gemini-2.5-pro";
+  } catch (e) {}
+}
+$("#btnSave").onclick = () => {
+  try {
+    if ($("#remember").checked) localStorage.setItem(LS.key, $("#apiKey").value.trim());
+    else localStorage.removeItem(LS.key);
+    localStorage.setItem(LS.model, $("#model").value.trim());
+  } catch (e) {}
+  $("#saveMsg").textContent = "Đã lưu.";
+  updateReadBtn();
+};
+$("#btnForget").onclick = () => { try { localStorage.removeItem(LS.key); } catch (e) {} $("#apiKey").value = ""; $("#saveMsg").textContent = "Đã xóa khóa."; updateReadBtn(); };
+const apiKey = () => $("#apiKey").value.trim();
+
+/* ---------------- Ảnh ---------------- */
+const drop = $("#drop");
+["dragover", "dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
+$("#file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+
+async function addFiles(files) {
+  for (const f of files) {
+    if (!f.type.startsWith("image/")) continue;
+    try { images.push(await shrink(f)); }
+    catch (e) { status(`Không đọc được ảnh ${f.name} (ảnh HEIC hãy chuyển sang JPG).`, true); }
+  }
+  renderThumbs(); updateReadBtn();
+}
+function shrink(file, max = 2200) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const dataUrl = c.toDataURL("image/jpeg", 0.88);
+      URL.revokeObjectURL(img.src);
+      res({ name: file.name, dataUrl, b64: dataUrl.split(",")[1] });
+    };
+    img.onerror = rej;
+    img.src = URL.createObjectURL(file);
+  });
+}
+function renderThumbs() {
+  $("#thumbs").innerHTML = images.map((im, i) =>
+    `<figure><img src="${im.dataUrl}" alt="${esc(im.name)}" title="${esc(im.name)}"><button data-i="${i}" title="Bỏ ảnh">×</button></figure>`).join("");
+  $$("#thumbs button").forEach(b => b.onclick = () => { images.splice(+b.dataset.i, 1); renderThumbs(); updateReadBtn(); });
+}
+function updateReadBtn() {
+  $("#btnRead").disabled = !images.length;
+  $("#btnRead").title = apiKey() ? "" : "Cần nhập Gemini API key ở mục Cài đặt";
+}
+function status(msg, bad) { $("#status").innerHTML = msg; $("#status").style.color = bad ? "#b00020" : ""; }
+
+/* ---------------- Gọi Gemini ---------------- */
+$("#btnRead").onclick = async () => {
+  if (!apiKey()) { status("Chưa có API key – vào tab <b>Cài đặt</b> để nhập.", true); $$(".tabs button")[2].click(); return; }
+  const model = ($("#model").value || "gemini-2.5-pro").trim();
+  $("#btnRead").disabled = true;
+  status(`<span class="spin"></span> Đang đọc ${images.length} ảnh bằng ${esc(model)}… (thường 30–90 giây)`);
+  try {
+    const parts = [{ text: `Đây là ${images.length} ảnh trang sổ số liệu thống kê. Hãy chép lại theo quy ước và schema.` }];
+    images.forEach((im, i) => { parts.push({ text: `Ảnh ${i + 1}: ${im.name}` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: im.b64 } }); });
+    let json;
+    try { json = await gemini(model, parts, true); }
+    catch (e) {
+      if (/schema|responseSchema|INVALID_ARGUMENT/i.test(e.message)) json = await gemini(model, parts, false);
+      else throw e;
+    }
+    setData(normalize(json));
+    status("Đã đọc xong. Hãy soát lại từng dòng ở bước 2.");
+  } catch (e) {
+    status("Lỗi: " + esc(e.message), true);
+  } finally { updateReadBtn(); }
+};
+async function gemini(model, parts, withSchema) {
+  const body = {
+    systemInstruction: { parts: [{ text: window.SYSTEM_PROMPT }] },
+    contents: [{ role: "user", parts }],
+    generationConfig: { temperature: 0.1, responseMimeType: "application/json", ...(withSchema ? { responseSchema: window.RESPONSE_SCHEMA } : {}) }
+  };
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey() }, body: JSON.stringify(body)
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || `HTTP ${r.status}`);
+  const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+  if (!text) throw new Error("AI không trả về nội dung (" + (j.candidates?.[0]?.finishReason || "không rõ") + ").");
+  return JSON.parse(text.replace(/^```(json)?|```$/g, "").trim());
+}
+
+/* ---------------- Dữ liệu ---------------- */
+function normalize(j) {
+  const months = Array.isArray(j?.cac_thang) ? j.cac_thang : (j?.thang ? [j] : []);
+  if (!months.length) throw new Error("Không nhận ra tháng nào trong kết quả.");
+  months.forEach(m => {
+    const byMa = {};
+    (m.giai_doan || []).forEach(g => { if (STAGES[g.ma]) byMa[g.ma] = g; });
+    m.giai_doan = Object.keys(STAGES).map(ma => {
+      const g = byMa[ma] || { ma, tieu_de: {}, muc: [] };
+      g.tieu_de = g.tieu_de || {};
+      g.muc = (g.muc || []).map(x => ({ nhom: NHOM[ma][x.nhom] ? x.nhom : "KHAC", stt: x.stt || "", ten: x.ten || "", dieu: String(x.dieu || "").trim(),
+        vu: toInt(x.vu), bc: toInt(x.bc), can_cu: x.can_cu || "", hinh_phat: x.hinh_phat || "", chua_nhan_lai: x.chua_nhan_lai ?? (x.nhom === "TRA_DT"),
+        toa_tra: !!x.toa_tra, gach_bo: !!x.gach_bo, ghi_chu: x.ghi_chu || "", nghi_van: x.nghi_van || "" }));
+      return g;
+    });
+    m.chuyen_de = m.chuyen_de || [];
+    m.nghi_van_chung = m.nghi_van_chung || [];
+  });
+  return { cac_thang: months };
+}
+const toInt = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
+function vb(s) { const m = String(s || "").match(/(\d+)\s*(?:\/|v)\s*(\d+)/i); return m ? { v: +m[1], b: +m[2] } : null; }
+const fmt = (v, b) => `${v}/${b}`;
+
+function setData(d) {
+  data = d; cur = 0;
+  const pick = $("#monthPick");
+  pick.hidden = data.cac_thang.length < 2;
+  pick.innerHTML = data.cac_thang.map((m, i) => `<option value="${i}">Tháng ${esc(m.thang)}</option>`).join("");
+  pick.onchange = () => { cur = +pick.value; renderAll(); };
+  $("#result").hidden = false;
+  renderAll();
+  $("#result").scrollIntoView({ behavior: "smooth" });
+}
+const M = () => data.cac_thang[cur];
+const live = g => g.muc.filter(x => !x.gach_bo);
+function sum(list, pred = () => true) { let v = 0, b = 0; list.filter(pred).forEach(x => { v += x.vu; b += x.bc; }); return { v, b }; }
+const isIn = (...codes) => x => codes.includes(x.nhom);
+
+/* ---------------- Tính toán ---------------- */
+function compute(m) {
+  const g = Object.fromEntries(m.giai_doan.map(x => [x.ma, x]));
+  const r = {};
+  // ĐIỀU TRA
+  {
+    const L = live(g.DT), cu = vb(g.DT.tieu_de.cu) || { v: 0, b: 0 };
+    const s = k => sum(L, isIn(k));
+    const inc = sum(L, isIn("M", "DTL", "DTBS", "PH", "TACH", "CD"));
+    const mbc = s("M_BC");
+    const dec = sum(L, isIn("NHAP", "CDI"));
+    const ts = { v: cu.v + inc.v - dec.v, b: cu.b + inc.b + mbc.b - dec.b };
+    const ktdt = sum(L, isIn("KTDT", "KTDT_L")), dc = s("DC"), tdc = s("TDC");
+    const gq = { v: ktdt.v + dc.v, b: ktdt.b + dc.b };
+    r.DT = { cu, ts, gq, ktdt, ktdtl: s("KTDT_L"), dc, tdc, hc: { v: ts.v - gq.v - tdc.v, b: ts.b - gq.b - tdc.b }, hcList: s("HC"),
+      m: s("M"), mbc, dtl: s("DTL"), dtbs: s("DTBS"), ph: s("PH"), tach: s("TACH"), nhap: s("NHAP"), cd: s("CD"), cdi: s("CDI"), L };
+  }
+  // TRUY TỐ
+  {
+    const L = live(g.TT), cu = vb(g.TT.tieu_de.cu) || { v: 0, b: 0 };
+    const s = k => sum(L, isIn(k));
+    const traChua = sum(L, x => x.nhom === "TRA_DT" && x.chua_nhan_lai);
+    const inc = sum(L, isIn("M", "HL", "DTBS_TA", "PH", "TACH", "CD"));
+    const dec = sum(L, isIn("NHAP", "CDI"));
+    const ts = { v: cu.v + inc.v - dec.v - traChua.v, b: cu.b + inc.b - dec.b - traChua.b };
+    const tt = sum(L, isIn("TT", "TT_L", "TT_TC")), dc = s("DC"), tdc = s("TDC");
+    const gq = { v: tt.v + dc.v, b: tt.b + dc.b };
+    r.TT = { cu, ts, gq, tt, ttl: s("TT_L"), tttc: s("TT_TC"), dc, tdc, hc: { v: ts.v - gq.v - tdc.v, b: ts.b - gq.b - tdc.b }, hcList: s("HC"),
+      m: s("M"), hl: s("HL"), dtbsta: s("DTBS_TA"), ph: s("PH"), tach: s("TACH"), nhap: s("NHAP"), cd: s("CD"), cdi: s("CDI"),
+      tra: s("TRA_DT"), traChua, traKhongToa: sum(L, x => x.nhom === "TRA_DT" && !x.toa_tra), L };
+  }
+  // XÉT XỬ
+  {
+    const L = live(g.XX), cu = vb(g.XX.tieu_de.cu) || { v: 0, b: 0 };
+    const s = k => sum(L, isIn(k));
+    const traChua = sum(L, x => x.nhom === "TA_TRA" && x.chua_nhan_lai);
+    const inc = sum(L, isIn("M", "TC", "DTBS", "HX", "PH"));
+    const dec = s("CDI");
+    const ts = { v: cu.v + inc.v - dec.v - traChua.v, b: cu.b + inc.b - dec.b - traChua.b };
+    const xx = s("XX"), dc = s("DC"), tdc = s("TDC");
+    r.XX = { cu, ts, xx, dc, tdc, hc: { v: ts.v - xx.v - dc.v - tdc.v, b: ts.b - xx.b - dc.b - tdc.b }, hcList: s("HC"),
+      m: s("M"), tc: s("TC"), dtbs: s("DTBS"), hx: s("HX"), ph: s("PH"), cdi: dec, tra: s("TA_TRA"), traChua, L };
+  }
+  return r;
+}
+
+/* Hình phạt → cột Biểu 04 */
+const B04COLS = ["KPT","MTNHS","MHP","TGD","CC","PT","CTKGG","TX","TREO","T3","T7","T15","T15P","CT","TH","+CAM","+CUTRU","+QUANCHE","+TUOCQ","+TICHTHU","+PT"];
+const B04NAME = { KPT:"Không phạm tội", MTNHS:"Miễn TNHS", MHP:"Miễn HP", TGD:"Trường GD", CC:"Cảnh cáo", PT:"Phạt tiền", CTKGG:"CTKGG", TX:"Trục xuất", TREO:"Án treo",
+  T3:"≤3 năm tù", T7:">3–7 năm", T15:">7–15 năm", T15P:">15 năm", CT:"Chung thân", TH:"Tử hình", "+CAM":"BS: Cấm đảm nhiệm", "+CUTRU":"BS: Cấm cư trú", "+QUANCHE":"BS: Quản chế",
+  "+TUOCQ":"BS: Tước quyền", "+TICHTHU":"BS: Tịch thu TS", "+PT":"BS: Phạt tiền" };
+function months(s) { // "8n6th tù" → 102; "27th tù" → 27; "3n tù" → 36
+  const t = s.toLowerCase().replace(/năm/g, "n")
+    .replace(/(\d)\s*(tháng|thg|tg|th)/g, "$1m").replace(/(\d)\s*t(?!ù|reo)/g, "$1m");
+  let n = 0, th = 0, m;
+  if ((m = t.match(/(\d+)\s*n/))) n = +m[1];
+  if ((m = t.match(/(\d+)\s*m/))) th = +m[1];
+  if (!n && !th && (m = t.match(/(\d+)/))) th = +m[1];
+  return n * 12 + th;
+}
+function parsePenalties(str) {
+  const out = [];
+  String(str || "").split(";").map(s => s.trim()).filter(Boolean).forEach(seg => {
+    const [main, ...bs] = seg.split("+").map(s => s.trim());
+    const p = { main: null, bs: [] , raw: seg };
+    const u = main.toUpperCase();
+    if (/KPT/.test(u)) p.main = "KPT";
+    else if (/MTNHS/.test(u)) p.main = "MTNHS";
+    else if (/MHP/.test(u)) p.main = "MHP";
+    else if (/TGD/.test(u)) p.main = "TGD";
+    else if (/^CC\b/.test(u)) p.main = "CC";
+    else if (/CTKGG/.test(u)) p.main = "CTKGG";
+    else if (/TREO/.test(u)) p.main = "TREO";
+    else if (/^CT\b|CHUNG THÂN/.test(u)) p.main = "CT";
+    else if (/^TH\b|TỬ HÌNH/.test(u)) p.main = "TH";
+    else if (/TRỤC XUẤT|^TX\b/.test(u)) p.main = "TX";
+    else if (/^PT\b/.test(u)) p.main = "PT";
+    else if (/TÙ|\d/.test(u)) { const mo = months(main); p.main = mo <= 36 ? "T3" : mo <= 84 ? "T7" : mo <= 180 ? "T15" : "T15P"; p.months = mo; }
+    bs.forEach(b => { const x = b.toUpperCase();
+      p.bs.push(/CƯ TRÚ/.test(x) ? "+CUTRU" : /QUẢN CHẾ/.test(x) ? "+QUANCHE" : /TƯỚC/.test(x) ? "+TUOCQ" : /TỊCH THU/.test(x) ? "+TICHTHU" : /CẤM/.test(x) ? "+CAM" : "+PT"); });
+    out.push(p);
+  });
+  return out;
+}
+
+/* ---------------- Render: bảng soát ---------------- */
+function renderAll() {
+  const m = M();
+  $("#monthLabel").textContent = "Tháng " + (m.thang || "?");
+  $("#warnings").innerHTML = m.nghi_van_chung.length ? `<div class="chk-bad"><b>AI lưu ý:</b><br>${m.nghi_van_chung.map(esc).join("<br>")}</div>` : "";
+  $("#stages").innerHTML = m.giai_doan.map((g, gi) => stageHtml(g, gi)).join("") + chuyenDeHtml(m);
+  bindEditors();
+  recalc();
+}
+function stageHtml(g, gi) {
+  const td = g.tieu_de;
+  const opts = sel => Object.entries(NHOM[g.ma]).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${esc(v)}</option>`).join("");
+  const rows = g.muc.map((x, i) => `
+    <tr data-g="${gi}" data-i="${i}" class="${x.nghi_van ? "unsure" : ""} ${x.gach_bo ? "struck" : ""}" title="${esc(x.nghi_van)}">
+      <td><select data-f="nhom">${opts(x.nhom)}</select></td>
+      <td class="w-s"><input data-f="stt" value="${esc(x.stt)}"></td>
+      <td><input data-f="ten" value="${esc(x.ten)}"></td>
+      <td class="w-n"><input data-f="dieu" value="${esc(x.dieu)}"></td>
+      <td class="w-n"><input data-f="vu" type="number" min="0" value="${x.vu}"></td>
+      <td class="w-n"><input data-f="bc" type="number" min="0" value="${x.bc}"></td>
+      <td><input data-f="can_cu" value="${esc(x.can_cu)}" placeholder="${g.ma === "XX" ? "" : "căn cứ / lý do"}"></td>
+      <td>${g.ma === "XX" ? `<input data-f="hinh_phat" value="${esc(x.hinh_phat)}" placeholder="12th CTKGG; 18th treo +PT 10tr">` : ""}
+          ${["TRA_DT","TA_TRA"].includes(x.nhom) ? `<label title="Cuối tháng chưa nhận lại hồ sơ"><input type="checkbox" data-f="chua_nhan_lai" ${x.chua_nhan_lai ? "checked" : ""}> chưa nhận lại</label>` : ""}
+          ${x.nhom === "TRA_DT" ? `<label><input type="checkbox" data-f="toa_tra" ${x.toa_tra ? "checked" : ""}> vụ Tòa trả</label>` : ""}</td>
+      <td><input data-f="ghi_chu" value="${esc([x.ghi_chu, x.nghi_van && "⚠ " + x.nghi_van].filter(Boolean).join(" | "))}"></td>
+      <td class="n"><input type="checkbox" data-f="gach_bo" ${x.gach_bo ? "checked" : ""} title="Dòng bị gạch – không tính"></td>
+      <td class="n"><button class="del" data-del="1" title="Xóa dòng">✕</button></td>
+    </tr>`).join("");
+  return `<div class="stage">
+    <h3>${STAGES[g.ma]} <span class="status" id="sum-${g.ma}"></span></h3>
+    <div class="hdr">Sổ ghi:
+      ${["ts","cu","moi","gq","hc"].map(k => `<label>${{ts:"TS",cu:"Cũ",moi:"Mới",gq:"gq",hc:"H/c"}[k]} <input data-g="${gi}" data-h="${k}" value="${esc(td[k] || "")}" placeholder="v/bc"></label>`).join("")}
+      ${td.khac ? `<span class="status">${esc(td.khac)}</span>` : ""}
+    </div>
+    <div class="wide"><table class="ed"><thead><tr><th>Nhóm</th><th>STT</th><th>Tên</th><th>Điều</th><th>Vụ</th><th>BC</th><th>Căn cứ</th><th>${g.ma === "XX" ? "Hình phạt từng bị cáo" : "Trả hồ sơ"}</th><th>Ghi chú</th><th title="Gạch bỏ">Gạch</th><th></th></tr></thead>
+    <tbody>${rows}</tbody></table></div>
+    <button class="ghost add" data-add="${gi}">+ Thêm dòng</button>
+  </div>`;
+}
+function chuyenDeHtml(m) {
+  const rows = m.chuyen_de.map((c, i) => `<tr data-cd="${i}"><td class="w-n"><input data-cf="loai" value="${esc(c.loai)}"></td><td><input data-cf="noi_dung" value="${esc(c.noi_dung)}"></td><td class="n"><button class="del" data-cdel="${i}">✕</button></td></tr>`).join("");
+  return `<div class="stage"><h3>4. Ghi chú chuyên đề (CTN, CH, BH18, TĐ, PTRKN, KN…)</h3>
+    <div class="wide"><table class="ed"><thead><tr><th>Loại</th><th>Nội dung</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <button class="ghost add" data-cadd="1">+ Thêm ghi chú</button></div>`;
+}
+function bindEditors() {
+  $$("#stages tr[data-g]").forEach(tr => {
+    const x = M().giai_doan[+tr.dataset.g].muc[+tr.dataset.i];
+    $$("[data-f]", tr).forEach(inp => {
+      inp.onchange = inp.oninput = () => {
+        const f = inp.dataset.f;
+        if (inp.type === "checkbox") x[f] = inp.checked;
+        else if (f === "vu" || f === "bc") x[f] = toInt(inp.value);
+        else if (f === "ghi_chu") { x.ghi_chu = inp.value; x.nghi_van = ""; }
+        else x[f] = inp.value;
+        if (f === "nhom" && ["TRA_DT", "TA_TRA"].includes(x.nhom)) x.chua_nhan_lai = true;
+        if (f === "nhom" || f === "gach_bo") { renderAll(); return; }
+        recalc();
+      };
+    });
+    $("[data-del]", tr).onclick = () => { M().giai_doan[+tr.dataset.g].muc.splice(+tr.dataset.i, 1); renderAll(); };
+  });
+  $$("#stages [data-h]").forEach(inp => inp.oninput = () => { M().giai_doan[+inp.dataset.g].tieu_de[inp.dataset.h] = inp.value; recalc(); });
+  $$("#stages [data-add]").forEach(b => b.onclick = () => {
+    const g = M().giai_doan[+b.dataset.add];
+    g.muc.push({ nhom: "HC", stt: "", ten: "", dieu: "", vu: 1, bc: 1, can_cu: "", hinh_phat: "", chua_nhan_lai: false, toa_tra: false, gach_bo: false, ghi_chu: "", nghi_van: "" });
+    renderAll();
+  });
+  $$("#stages tr[data-cd]").forEach(tr => {
+    const c = M().chuyen_de[+tr.dataset.cd];
+    $$("[data-cf]", tr).forEach(inp => inp.oninput = () => { c[inp.dataset.cf] = inp.value; recalc(); });
+  });
+  $$("#stages [data-cdel]").forEach(b => b.onclick = () => { M().chuyen_de.splice(+b.dataset.cdel, 1); renderAll(); });
+  $$("#stages [data-cadd]").forEach(b => b.onclick = () => { M().chuyen_de.push({ loai: "KHAC", noi_dung: "" }); renderAll(); });
+}
+
+/* ---------------- Kiểm tra ---------------- */
+function recalc() {
+  const m = M(), r = compute(m);
+  ["DT", "TT", "XX"].forEach(k => {
+    const x = r[k];
+    $("#sum-" + k).textContent = `Tính được: TS ${fmt(x.ts.v, x.ts.b)} · ${k === "XX" ? "Đã XX " + fmt(x.xx.v, x.xx.b) : "GQ " + fmt(x.gq.v, x.gq.b)} · H/c ${fmt(x.hc.v, x.hc.b)}`;
+  });
+  $("#checks").innerHTML = checks(m, r).map(c => `<div class="${c.ok ? "chk-ok" : "chk-bad"}">${c.ok ? "✔" : "✖"} ${c.msg}</div>`).join("");
+  renderBieu();
+  $("#transcript").value = transcript(m, r);
+}
+function checks(m, r) {
+  const out = [], g = Object.fromEntries(m.giai_doan.map(x => [x.ma, x]));
+  const cmp = (label, sổ, tinh) => {
+    const s = vb(sổ); if (!s) return;
+    const ok = s.v === tinh.v && s.b === tinh.b;
+    out.push({ ok, msg: `${label}: sổ ghi <b>${fmt(s.v, s.b)}</b>, tính từ danh sách <b>${fmt(tinh.v, tinh.b)}</b>${ok ? "" : " – cần xem lại"}` });
+  };
+  [["DT", "Điều tra"], ["TT", "Truy tố"], ["XX", "Xét xử"]].forEach(([k, name]) => {
+    const x = r[k], td = g[k].tieu_de;
+    if (!vb(td.cu)) out.push({ ok: false, msg: `${name}: chưa có số "Cũ" (còn lại kỳ trước) – nhập ở ô Cũ để tính tổng thụ lý.` });
+    cmp(`${name} – TS`, td.ts, x.ts);
+    if (k !== "XX") cmp(`${name} – gq (theo cách tính phần mềm)`, td.gq, x.gq);
+    cmp(`${name} – H/c`, td.hc, x.hc);
+    if (x.hcList.v || x.hcList.b) {
+      const ok = x.hcList.v === x.hc.v && x.hcList.b === x.hc.b;
+      out.push({ ok, msg: `${name} – danh sách H/c cộng được <b>${fmt(x.hcList.v, x.hcList.b)}</b> so với TS − giải quyết − TĐC = <b>${fmt(x.hc.v, x.hc.b)}</b>` });
+    }
+  });
+  // cảnh báo theo quy ước
+  if (r.DT.cdi.v || r.DT.tdc.v) out.push({ ok: true, msg: `Điều tra: chuyển đi ${fmt(r.DT.cdi.v, r.DT.cdi.b)} và TĐC ${fmt(r.DT.tdc.v, r.DT.tdc.b)} đã được tách khỏi gq (dòng 75/76, 134/141).` });
+  if (r.TT.tra.v) out.push({ ok: true, msg: `Truy tố: ${fmt(r.TT.tra.v, r.TT.tra.b)} trả hồ sơ ĐTBS KHÔNG tính vào gq; ${fmt(r.TT.traChua.v, r.TT.traChua.b)} chưa nhận lại → dòng 278/279.` });
+  if (r.TT.tra.v && !r.DT.dtbs.v) out.push({ ok: false, msg: `Truy tố có vụ trả hồ sơ cho CQĐT nhưng phần Điều tra chưa có dòng ĐTBS (nhận lại để ĐTBS – dòng 59/66).` });
+  if (r.XX.tra.v && !r.TT.dtbsta.v) out.push({ ok: false, msg: `Xét xử có vụ Tòa trả hồ sơ nhưng phần Truy tố chưa có dòng ĐTBS-TA (dòng 262/267).` });
+  const xxPen = r.XX.L.filter(isIn("XX"));
+  xxPen.forEach(x => { const n = parsePenalties(x.hinh_phat).length; if (n !== x.bc) out.push({ ok: false, msg: `Hình phạt vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b>: ${n} bị cáo có hình phạt / ${x.bc} bị cáo (Biểu 04 sẽ thiếu).` }); });
+  const dc91 = [...r.DT.L, ...r.TT.L].filter(x => x.nhom === "DC" && /91/.test(x.can_cu));
+  if (dc91.length && !m.chuyen_de.some(c => /CTN|CH/i.test(c.loai))) out.push({ ok: false, msg: `Có đình chỉ K2 Đ91 (xử lý chuyển hướng) nhưng chưa ghi chú CTN/CH – nhớ đưa vào Biểu 13 và 13.2 (ghi biện pháp).` });
+  return out;
+}
+
+/* ---------------- Biểu ---------------- */
+function line(ma, ten, val) { const z = !val || (val.v === 0 && val.b === 0) || val === "0"; return { ma, ten, val, z }; }
+function tbl(head, rows) {
+  return `<div class="bieu wide"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+}
+function rowsLines(list) {
+  return list.map(l => {
+    let v = l.val;
+    if (v && typeof v === "object" && "v" in v) v = l.ma.includes("/") ? fmt(v.v, v.b) : (l.which === "b" ? v.b : v.v);
+    return `<tr class="${l.z ? "z" : ""}"><td class="n">${l.ma}</td><td>${l.ten}</td><td class="v">${v ?? ""}</td></tr>`;
+  });
+}
+function b02Lines(r) {
+  const D = r.DT, T = r.TT;
+  const dcBy = (L, re) => sum(L, x => x.nhom === "DC" && re.test(x.can_cu));
+  const tdcNo = sum(D.L, x => x.nhom === "TDC" && x.bc === 0);
+  return [
+    ["— ĐIỀU TRA —"],
+    line("57/64", "Còn lại kỳ trước", D.cu), line("58/65", "Nhận để điều tra lại", D.dtl), line("59/66", "Nhận lại để ĐTBS (kể cả VKS trả theo yêu cầu Tòa)", D.dtbs),
+    line("60/67", "Tách từ vụ khác", D.tach), line("61/68", "Nhập vào vụ khác", D.nhap), line("62/69", "Phục hồi điều tra", D.ph),
+    line("71/72", "Mới khởi tố (vụ / bị can, gồm cả khởi tố bổ sung bị can)", { v: D.m.v, b: D.m.b + D.mbc.b }),
+    line("73/74", "Nơi khác chuyển đến", D.cd), line("75/76", "Chuyển đi", D.cdi), line("77/79", "TỔNG THỤ LÝ", D.ts),
+    line("83/86", "Đã giải quyết (đề nghị truy tố + đình chỉ)", D.gq), line("92/95", "Đề nghị truy tố", D.ktdt), line("93/96", "Trong đó: đề nghị truy tố lại (do trả hồ sơ ĐTBS)", D.ktdtl),
+    line("100/117", "Đình chỉ điều tra", D.dc), line("101/118", "Tr.đó: sau khi VKS trả hồ sơ ĐTBS", dcBy(D.L, /ĐTBS|DTBS/i)), line("102/119", "Tr.đó: K2 Đ155", dcBy(D.L, /155/)),
+    line("109/126", "Tr.đó: K2 Đ91 (xử lý chuyển hướng)", dcBy(D.L, /91/)),
+    line("134/141", "Tạm đình chỉ trong kỳ", D.tdc), line("135", "Tr.đó: chưa xác định bị can (vụ)", { v: tdcNo.v, b: tdcNo.b }),
+    line("154/156", "Còn lại chưa kết thúc điều tra", D.hc),
+    ["— TRUY TỐ —"],
+    line("260/265", "Còn lại kỳ trước", T.cu), line("261/266", "Tạm đình chỉ được phục hồi", T.ph), line("262/267", "Nhận lại do Tòa trả để ĐTBS", T.dtbsta),
+    line("263/268", "Tách từ vụ khác", T.tach), line("264/269", "Nhập vào vụ khác", T.nhap), line("270/271", "Mới thụ lý", T.m),
+    line("272/273", "Nhận lại do CQĐT hoàn lại sau ĐTBS", T.hl), line("274/275", "Nơi khác chuyển đến", T.cd), line("276/277", "Chuyển đi", T.cdi),
+    line("278/279", "VKS trả hồ sơ ĐTBS, cuối kỳ chưa nhận lại", T.traChua), line("280/281", "TỔNG THỤ LÝ", T.ts),
+    line("282/285", "Đã giải quyết (truy tố + đình chỉ)", T.gq), line("292/296", "Truy tố", T.tt), line("293/297", "Tr.đó: đã truy tố kỳ trước (Tòa trả)", T.ttl),
+    line("294/298", "Tr.đó: VKS cấp trên phân công", T.tttc), line("300/310", "Đình chỉ", T.dc), line("301/311", "Tr.đó: sau khi Tòa trả hồ sơ", dcBy(T.L, /T[òo]a|TA/i)),
+    line("326/332", "Tạm đình chỉ", T.tdc), line("344/346", "Còn lại chưa giải quyết", T.hc),
+    line("352/367", "VKS trả hồ sơ cho CQĐT để ĐTBS (không tính vụ Tòa trả)", T.traKhongToa),
+  ];
+}
+function b03Lines(r) {
+  const X = r.XX;
+  return [
+    line("1/5", "Còn lại kỳ trước", X.cu), line("2/6", "Hủy mới nhận để xét xử lại", X.hx), line("3/7", "ĐTBS mới nhận lại", X.dtbs), line("4/8", "Tạm đình chỉ đã phục hồi", X.ph),
+    line("9/12", "Mới thụ lý (gồm cả vụ cấp trên phân công)", { v: X.m.v + X.tc.v, b: X.m.b + X.tc.b }), line("10/13", "Tr.đó: VKS cấp trên phân công", X.tc),
+    line("15/16", "Tòa trả hồ sơ ĐTBS, cuối kỳ chưa nhận lại", X.traChua), line("17/18", "TỔNG THỤ LÝ", X.ts),
+    line("22/35", "Đã xét xử sơ thẩm", X.xx), line("52/61", "Tòa đình chỉ", X.dc), line("70/76", "Tòa tạm đình chỉ", X.tdc),
+    line("84/86", "Còn lại chưa giải quyết", X.hc), line("88/111", "Tòa trả hồ sơ cho VKS để ĐTBS", X.tra),
+  ];
+}
+function renderLines(list) {
+  return tbl(["Mã dòng", "Tiêu chí", "Vụ/Bị can"], list.map(l => Array.isArray(l) ? `<tr><th colspan="3">${l[0]}</th></tr>` : rowsLines([l])[0]));
+}
+function byDieu(L, pred) {
+  const o = {}; L.filter(pred).forEach(x => { const d = x.dieu || "?"; (o[d] ||= { v: 0, b: 0 }); o[d].v += x.vu; o[d].b += x.bc; }); return o;
+}
+function b10(r) {
+  const D = r.DT, T = r.TT, X = r.XX;
+  const cols = [
+    ["ĐT – Tổng thụ lý", byDieu(D.L, isIn("HC", "KTDT", "KTDT_L", "DC", "TDC"))],
+    ["ĐT – Khởi tố mới", byDieu(D.L, isIn("M", "M_BC"))],
+    ["ĐT – Đề nghị TT", byDieu(D.L, isIn("KTDT", "KTDT_L"))],
+    ["ĐT – Đình chỉ", byDieu(D.L, isIn("DC"))],
+    ["ĐT – TĐC", byDieu(D.L, isIn("TDC"))],
+    ["TT – Tổng thụ lý", byDieu(T.L, isIn("HC", "TT", "TT_L", "TT_TC", "DC", "TDC"))],
+    ["TT – Truy tố", byDieu(T.L, isIn("TT", "TT_L", "TT_TC"))],
+    ["TT – Đình chỉ", byDieu(T.L, isIn("DC"))],
+    ["TT – TĐC", byDieu(T.L, isIn("TDC"))],
+    ["TT – VKS trả ĐTBS", byDieu(T.L, isIn("TRA_DT"))],
+    ["XX – Tổng thụ lý", byDieu(X.L, isIn("HC", "XX", "DC", "TDC"))],
+    ["XX – Xét xử", byDieu(X.L, isIn("XX"))],
+    ["XX – Đình chỉ", byDieu(X.L, isIn("DC"))],
+    ["XX – TĐC", byDieu(X.L, isIn("TDC"))],
+    ["XX – Tòa trả ĐTBS", byDieu(X.L, isIn("TA_TRA"))],
+  ];
+  const dieus = [...new Set(cols.flatMap(c => Object.keys(c[1])))].sort((a, b) => (parseInt(a) || 9999) - (parseInt(b) || 9999));
+  return { cols, dieus };
+}
+function b04(r) {
+  const o = {};
+  r.XX.L.filter(isIn("XX")).forEach(x => {
+    const d = x.dieu || "?"; const row = (o[d] ||= { tong: 0, c: {} });
+    row.tong += x.bc;
+    parsePenalties(x.hinh_phat).forEach(p => { if (p.main) row.c[p.main] = (row.c[p.main] || 0) + 1; p.bs.forEach(b => row.c[b] = (row.c[b] || 0) + 1); });
+  });
+  return o;
+}
+function renderBieu() {
+  if (!data) return;
+  const m = M(), r = compute(m);
+  let h = "";
+  if (bieuTab === "b02") h = `<p class="hint">Mã dòng dạng "a/b": a = dòng số vụ, b = dòng số bị can. Các dòng con khác (lý do trả hồ sơ, căn cứ đình chỉ, TĐC theo điểm…) xem cột "Căn cứ" ở bước 2.</p>` + renderLines(b02Lines(r));
+  if (bieuTab === "b03") h = renderLines(b03Lines(r));
+  if (bieuTab === "b04") {
+    const o = b04(r), used = B04COLS.filter(c => Object.values(o).some(x => x.c[c]));
+    const rows = Object.entries(o).sort((a, b) => (parseInt(a[0]) || 0) - (parseInt(b[0]) || 0)).map(([d, x]) => {
+      const cnt = Object.entries(x.c).filter(([k]) => !k.startsWith("+")).reduce((s, [, v]) => s + v, 0);
+      return `<tr><td class="n">${esc(d)}</td><td class="v">${x.tong}</td>${used.map(c => `<td class="v">${x.c[c] || ""}</td>`).join("")}<td>${cnt === x.tong ? "✔" : `<span style="color:#b00020">thiếu ${x.tong - cnt}</span>`}</td></tr>`;
+    });
+    h = `<p class="hint">Bị cáo đã xét xử theo điều luật và hình phạt chính / bổ sung (chỉ hiện các cột có số).</p>` + tbl(["Điều", "Tổng bị cáo", ...used.map(c => B04NAME[c]), "Khớp"], rows);
+  }
+  if (bieuTab === "b10") {
+    const { cols, dieus } = b10(r);
+    const rows = dieus.map(d => `<tr><td class="n">${esc(d)}</td>${cols.map(c => `<td class="v">${c[1][d] ? fmt(c[1][d].v, c[1][d].b) : ""}</td>`).join("")}</tr>`);
+    const tot = `<tr><th>Cộng</th>${cols.map(c => { const s = Object.values(c[1]).reduce((a, x) => ({ v: a.v + x.v, b: a.b + x.b }), { v: 0, b: 0 }); return `<th class="n">${fmt(s.v, s.b)}</th>`; }).join("")}</tr>`;
+    h = `<p class="hint">Theo điều luật (vụ/bị can). "Tổng thụ lý" theo điều = H/c + giải quyết + TĐC, nên cần danh sách H/c đầy đủ. Phần phân tích bị can (tuổi, trình độ, giới tính…) lấy từ ghi chú chuyên đề.</p>` + tbl(["Điều", ...cols.map(c => c[0])], [...rows, tot]);
+  }
+  if (bieuTab === "b13") {
+    const cd = m.chuyen_de;
+    const pick = re => cd.filter(c => re.test(c.loai));
+    const dc91 = [...r.DT.L.map(x => ["ĐT", x]), ...r.TT.L.map(x => ["TT", x])].filter(([, x]) => x.nhom === "DC" && /91/.test(x.can_cu));
+    h = `<h3>Biểu 13 – Người dưới 18 tuổi phạm tội</h3>${listCd(pick(/CTN/i))}
+      ${dc91.length ? `<p class="hint">Đình chỉ K2 Đ91 (phải có ở Biểu 13, cột đình chỉ – miễn TNHS): ${dc91.map(([s, x]) => `${s}: ${esc(x.ten)} ${esc(x.dieu)} ${fmt(x.vu, x.bc)}`).join("; ")}</p>` : ""}
+      <h3>Biểu 13.2 – Xử lý chuyển hướng</h3>${listCd(pick(/CH/i))}
+      <h3>Biểu 14 – Bị hại dưới 18 tuổi</h3>${listCd(pick(/BH/i))}`;
+  }
+  $("#bieu").innerHTML = h;
+}
+const listCd = l => l.length ? `<ul>${l.map(c => `<li>${esc(c.noi_dung)}</li>`).join("")}</ul>` : `<p class="hint">Sổ không có ghi chú loại này.</p>`;
+
+/* ---------------- Bản ghi chép chuẩn ---------------- */
+function transcript(m, r) {
+  const g = Object.fromEntries(m.giai_doan.map(x => [x.ma, x]));
+  const L = [];
+  L.push(`BẢN GHI CHÉP SỔ SỐ LIỆU THEO QUY ƯỚC VKSND KV3 – THÁNG ${m.thang}`);
+  L.push(`(Tạo bằng công cụ Ghi chép sổ thống kê; dùng để điền Biểu 02, 03, 04, 10, 13, 13.2, 14 – QĐ 358. Dạng số: vụ/bị can.)`);
+  L.push("");
+  const item = x => {
+    let s = `  [${CODE[x.nhom]}${x.can_cu ? " " + x.can_cu : ""}] ${x.stt ? x.stt + ". " : ""}${x.ten} ${x.dieu}: ${fmt(x.vu, x.bc)}`;
+    if (x.hinh_phat) s += ` (${x.hinh_phat})`;
+    if (x.nhom === "TRA_DT" || x.nhom === "TA_TRA") s += x.chua_nhan_lai ? " (cuối kỳ chưa nhận lại)" : " (đã nhận lại trong kỳ)";
+    if (x.toa_tra) s += " (vụ Tòa trả)";
+    if (x.ghi_chu) s += ` — ${x.ghi_chu}`;
+    if (x.nghi_van) s += ` ⚠ ${x.nghi_van}`;
+    if (x.gach_bo) s = "  (GẠCH BỎ, không tính)" + s;
+    return s;
+  };
+  const block = (title, list) => { if (!list.length) return; L.push(`- ${title}`); list.forEach(x => L.push(item(x))); };
+  const parts = (ma, ord) => ord.forEach(([t, codes]) => block(t, g[ma].muc.filter(x => codes.includes(x.nhom))));
+  const hdr = td => ["ts","cu","moi","gq","hc"].filter(k => td[k]).map(k => `${{ts:"TS",cu:"Cũ",moi:"Mới",gq:"gq",hc:"H/c"}[k]} ${td[k]}`).join("; ");
+
+  const D = r.DT; L.push("1. ĐIỀU TRA");
+  L.push(`- Sổ ghi: ${hdr(g.DT.tieu_de) || "(không có)"}`);
+  L.push(`- TS (tính): ${fmt(D.ts.v, D.ts.b)} = C ${fmt(D.cu.v, D.cu.b)} + M ${fmt(D.m.v, D.m.b)} + M-bc 0/${D.mbc.b} + ĐTBS ${fmt(D.dtbs.v, D.dtbs.b)} + ĐTL ${fmt(D.dtl.v, D.dtl.b)} + PH ${fmt(D.ph.v, D.ph.b)} + T ${fmt(D.tach.v, D.tach.b)} + CĐ ${fmt(D.cd.v, D.cd.b)} − N ${fmt(D.nhap.v, D.nhap.b)} − CĐi ${fmt(D.cdi.v, D.cdi.b)}`);
+  parts("DT", [["Tăng:", ["M","M_BC","DTBS","DTL","PH","TACH","CD"]], ["Giảm (không phải gq):", ["NHAP","CDI"]]]);
+  L.push(`- GQ: ${fmt(D.gq.v, D.gq.b)} = KTĐT ${fmt(D.ktdt.v, D.ktdt.b)} (KTĐT-L ${fmt(D.ktdtl.v, D.ktdtl.b)}) + ĐC ${fmt(D.dc.v, D.dc.b)}`);
+  parts("DT", [["Danh sách GQ:", ["KTDT","KTDT_L","DC"]], ["TĐC:", ["TDC"]]]);
+  L.push(`- TĐC: ${fmt(D.tdc.v, D.tdc.b)}`);
+  L.push(`- H/c (tính): ${fmt(D.hc.v, D.hc.b)}; danh sách H/c cộng: ${fmt(D.hcList.v, D.hcList.b)}`);
+  parts("DT", [["Danh sách H/c:", ["HC"]], ["Khác:", ["KHAC"]]]);
+  L.push("");
+
+  const T = r.TT; L.push("2. TRUY TỐ");
+  L.push(`- Sổ ghi: ${hdr(g.TT.tieu_de) || "(không có)"}`);
+  L.push(`- TS (tính): ${fmt(T.ts.v, T.ts.b)} = C ${fmt(T.cu.v, T.cu.b)} + M ${fmt(T.m.v, T.m.b)} + HL ${fmt(T.hl.v, T.hl.b)} + ĐTBS-TA ${fmt(T.dtbsta.v, T.dtbsta.b)} + PH ${fmt(T.ph.v, T.ph.b)} + T ${fmt(T.tach.v, T.tach.b)} + CĐ ${fmt(T.cd.v, T.cd.b)} − N ${fmt(T.nhap.v, T.nhap.b)} − CĐi ${fmt(T.cdi.v, T.cdi.b)} − TRẢ-ĐT chưa nhận lại ${fmt(T.traChua.v, T.traChua.b)}`);
+  parts("TT", [["Tăng:", ["M","HL","DTBS_TA","PH","TACH","CD"]], ["Giảm:", ["NHAP","CDI"]]]);
+  L.push(`- GQ: ${fmt(T.gq.v, T.gq.b)} = TT ${fmt(T.tt.v, T.tt.b)} (TT-L ${fmt(T.ttl.v, T.ttl.b)}; TT-TC ${fmt(T.tttc.v, T.tttc.b)}) + ĐC ${fmt(T.dc.v, T.dc.b)}`);
+  parts("TT", [["Danh sách GQ:", ["TT","TT_L","TT_TC","DC"]], ["TĐC:", ["TDC"]]]);
+  L.push(`- TRẢ-ĐT (VKS trả CQĐT, không phải gq): ${fmt(T.tra.v, T.tra.b)}`);
+  parts("TT", [["Danh sách trả hồ sơ:", ["TRA_DT"]]]);
+  L.push(`- H/c (tính): ${fmt(T.hc.v, T.hc.b)}; danh sách H/c cộng: ${fmt(T.hcList.v, T.hcList.b)}`);
+  parts("TT", [["Danh sách H/c:", ["HC"]], ["Khác:", ["KHAC"]]]);
+  L.push("");
+
+  const X = r.XX; L.push("3. XÉT XỬ");
+  L.push(`- Sổ ghi: ${hdr(g.XX.tieu_de) || "(không có)"}`);
+  L.push(`- TS (tính): ${fmt(X.ts.v, X.ts.b)} = C ${fmt(X.cu.v, X.cu.b)} + M ${fmt(X.m.v, X.m.b)} + TC ${fmt(X.tc.v, X.tc.b)} + ĐTBS ${fmt(X.dtbs.v, X.dtbs.b)} + HX ${fmt(X.hx.v, X.hx.b)} + PH ${fmt(X.ph.v, X.ph.b)} − TA-TRẢ chưa nhận lại ${fmt(X.traChua.v, X.traChua.b)}`);
+  parts("XX", [["Tăng:", ["M","TC","DTBS","HX","PH"]], ["Giảm:", ["CDI"]]]);
+  L.push(`- XX (đã xét xử): ${fmt(X.xx.v, X.xx.b)}`);
+  parts("XX", [["Danh sách XX (hình phạt từng bị cáo):", ["XX"]], ["ĐC:", ["DC"]], ["TĐC:", ["TDC"]]]);
+  L.push(`- TA-TRẢ (Tòa trả hồ sơ ĐTBS, không phải XX): ${fmt(X.tra.v, X.tra.b)}`);
+  parts("XX", [["Danh sách Tòa trả:", ["TA_TRA"]]]);
+  L.push(`- H/c (tính): ${fmt(X.hc.v, X.hc.b)}; danh sách H/c cộng: ${fmt(X.hcList.v, X.hcList.b)}`);
+  parts("XX", [["Danh sách H/c:", ["HC"]], ["Khác:", ["KHAC"]]]);
+  L.push("");
+
+  L.push("4. GHI CHÚ CHUYÊN ĐỀ");
+  if (m.chuyen_de.length) m.chuyen_de.forEach(c => L.push(`- [${c.loai}] ${c.noi_dung}`)); else L.push("- (không có)");
+  L.push("");
+  L.push("5. KIỂM TRA KHỚP SỐ");
+  checks(m, r).forEach(c => L.push(`- ${c.ok ? "OK" : "XEM LẠI"}: ${c.msg.replace(/<[^>]+>/g, "")}`));
+  L.push("");
+  L.push("6. QUY ĐỔI DÒNG BIỂU (vụ/bị can)");
+  L.push("Biểu 02:");
+  b02Lines(r).forEach(l => { if (Array.isArray(l)) L.push("  " + l[0]); else if (!l.z) L.push(`  dòng ${l.ma}: ${fmt(l.val.v, l.val.b)} – ${l.ten}`); });
+  L.push("Biểu 03:");
+  b03Lines(r).forEach(l => { if (!l.z) L.push(`  dòng ${l.ma}: ${fmt(l.val.v, l.val.b)} – ${l.ten}`); });
+  L.push("Biểu 04 (bị cáo theo điều luật):");
+  Object.entries(b04(r)).forEach(([d, x]) => L.push(`  Điều ${d}: tổng ${x.tong}; ` + Object.entries(x.c).map(([k, v]) => `${B04NAME[k]} ${v}`).join(", ")));
+  L.push("Biểu 10 (theo điều luật):");
+  const { cols, dieus } = b10(r);
+  dieus.forEach(d => L.push(`  Điều ${d}: ` + cols.filter(c => c[1][d]).map(c => `${c[0]} ${fmt(c[1][d].v, c[1][d].b)}`).join("; ")));
+  if (m.nghi_van_chung.length) { L.push(""); L.push("7. CHỖ AI ĐỌC CHƯA CHẮC"); m.nghi_van_chung.forEach(s => L.push("- " + s)); }
+  return L.join("\n");
+}
+
+/* ---------------- Xuất ---------------- */
+$("#btnCopy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("#transcript").value); $("#btnCopy").textContent = "Đã chép ✔"; }
+  catch (e) { $("#transcript").select(); document.execCommand("copy"); $("#btnCopy").textContent = "Đã chép ✔"; }
+  setTimeout(() => $("#btnCopy").textContent = "Sao chép", 1800);
+};
+function download(name, text, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const fileMonth = () => (M().thang || "").replace("/", "-");
+$("#btnTxt").onclick = () => download(`Ghi chép sổ thống kê tháng ${fileMonth()}.txt`, $("#transcript").value, "text/plain;charset=utf-8");
+$("#btnJson").onclick = () => download(`Ghi chép sổ thống kê tháng ${fileMonth()}.json`, JSON.stringify(data, null, 2), "application/json");
+$("#fileJson").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { setData(normalize(JSON.parse(await f.text()))); status("Đã mở " + esc(f.name)); } catch (err) { status("File JSON không hợp lệ: " + esc(err.message), true); }
+  e.target.value = "";
+};
+$("#btnDemo").onclick = () => { setData(normalize(JSON.parse(JSON.stringify(window.DEMO_DATA)))); status("Đang xem dữ liệu mẫu tháng 11/2026."); };
+
+/* ---------------- Quy ước tóm tắt ---------------- */
+$("#quyuocBox").innerHTML = `
+<h2>Quy ước ghi sổ số liệu tháng (tóm tắt)</h2>
+<p>Mỗi tháng một trang <b>"Số liệu tháng MM/YYYY"</b>, 3 phần <b>Điều tra – Truy tố – Xét xử</b>, cuối trang là ghi chú chuyên đề. Số ghi dạng <code>vụ/bị can</code>; vụ chưa xác định bị can ghi <code>1/0</code>. Mỗi vụ một dòng: <code>STT. Tên Điều: vụ/bc [MÃ] (ghi chú)</code>.</p>
+<p>Mỗi giai đoạn ghi đúng 5 khối: <b>TS</b> = Cũ + nguồn tăng − rút; <b>GQ</b> (chỉ những gì phần mềm tính là giải quyết); <b>TĐC</b>; <b>Rút</b> (chuyển đi, trả hồ sơ chưa nhận lại); <b>H/c</b> = TS − GQ − TĐC.</p>
+<h3>Những điểm hay ghi lệch</h3>
+<ul>
+<li>GQ điều tra chỉ gồm <b>đề nghị truy tố + đình chỉ</b> (dòng 83/86). Chuyển tỉnh → dòng 75/76; TĐC → 134/141.</li>
+<li><b>Trả hồ sơ không phải giải quyết.</b> VKS trả CQĐT: truy tố ghi TRẢ-ĐT (352/367, chưa nhận lại → 278/279); điều tra ghi ĐTBS (59/66), không ghi vào "Mới".</li>
+<li>CQĐT hoàn lại sau ĐTBS: điều tra KTĐT-L (92/95 và 93/96); truy tố HL (272/273).</li>
+<li>Tòa trả VKS: xét xử TA-TRẢ (Biểu 03 88/111; chưa chuyển lại → 15/16); truy tố ĐTBS-TA (262/267); truy tố lại TT-L (293/297); Tòa nhận lại ĐTBS (3/7, xét xử ghi thêm 34).</li>
+<li>Khởi tố bổ sung bị can vào vụ cũ: <code>M-bc</code>, chỉ cộng bị can (dòng 72).</li>
+<li>Phục hồi: <code>PH</code> (62/69), không cộng vào mới khởi tố.</li>
+<li>Vụ do VKS tỉnh phân công xét xử: <code>TC</code> (9/12 và 10/13).</li>
+<li>Xử lý chuyển hướng: <code>ĐC-91K2</code> + biện pháp (GDX, KT, XL…), phải có ở cả Biểu 13 và 13.2.</li>
+</ul>
+<h3>Hình phạt (Biểu 04)</h3>
+<p>Ghi từng bị cáo, cách nhau "<code>;</code>": <code>12th CTKGG</code>, <code>18th treo</code>, <code>27th tù</code>, <code>8n6th tù</code>, <code>PT 20tr</code>, <code>CC</code>, <code>MHP</code>, <code>KPT</code>; bổ sung <code>+PT 15tr</code>, <code>+cấm</code>… Mốc tù: ≤3 năm (gồm đúng 3 năm), >3–7, >7–15, >15.</p>
+<h3>Ghi chú chuyên đề</h3>
+<p><code>CTN</code> người dưới 18 tuổi phạm tội [tuổi; trình độ; nữ; DTTS; hoàn cảnh…] · <code>CH</code> xử lý chuyển hướng + biện pháp · <code>BH18</code> bị hại dưới 18 tuổi [giới; tuổi; quan hệ; hậu quả] · <code>TĐ</code> án trọng điểm · <code>PTRKN</code> phiên tòa rút kinh nghiệm · <code>KN</code> kiến nghị.</p>
+<h3>Kiểm tra trước khi Lưu</h3>
+<p>ĐT: 77 = 57+58+59+60−61+62+71+73−75; 154 = 77−83−134 · TT: 280 = 260+261+262+263−264+270+272+274−276−278; 344 = 280−282−326 · XX: 17 = 1+2+3+4+9−15; 84 = 17−22−52−70 · Cũ tháng này = H/c tháng trước · Tổng Biểu 04 = Biểu 03 dòng 35.</p>`;
+
+loadSettings(); updateReadBtn();
+})();

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghi chép sổ thống kê – VKSND KV3 Quảng Trị</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="seal">VKS</div>
+    <div>
+      <div class="org">VIỆN KIỂM SÁT NHÂN DÂN KHU VỰC 3 – QUẢNG TRỊ</div>
+      <h1>Ghi chép sổ số liệu thống kê hình sự</h1>
+      <div class="sub">Ảnh sổ của Kiểm sát viên → bản ghi chép chuẩn theo Quy ước → số dòng Biểu 02, 03, 04, 10, 13, 13.2, 14</div>
+    </div>
+  </div>
+  <nav class="tabs">
+    <button data-tab="lam" class="on">Ghi chép</button>
+    <button data-tab="quyuoc">Quy ước tóm tắt</button>
+    <button data-tab="caidat">Cài đặt</button>
+  </nav>
+</header>
+
+<main>
+<!-- ============ TAB GHI CHÉP ============ -->
+<section id="tab-lam" class="tab on">
+  <div class="step card">
+    <h2><span class="num">1</span> Tải ảnh sổ</h2>
+    <p class="hint">Chọn ảnh các trang sổ của <b>một tháng</b> (nhiều trang chọn cùng lúc). Ảnh được thu nhỏ ngay trên máy trước khi gửi.</p>
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="image/*" multiple>
+      <span>Kéo thả ảnh vào đây hoặc <u>bấm để chọn</u></span>
+    </label>
+    <div id="thumbs" class="thumbs"></div>
+    <div class="row">
+      <button id="btnRead" class="primary" disabled>Đọc sổ bằng AI</button>
+      <button id="btnDemo" class="ghost">Xem dữ liệu mẫu (T11/2026)</button>
+      <label class="ghost file-btn">Mở bản JSON đã lưu<input type="file" id="fileJson" accept=".json,application/json" hidden></label>
+      <span id="status" class="status"></span>
+    </div>
+  </div>
+
+  <div id="result" hidden>
+    <div class="card">
+      <div class="row space">
+        <h2><span class="num">2</span> Soát lại từng dòng <span id="monthLabel" class="pill"></span></h2>
+        <select id="monthPick" hidden></select>
+      </div>
+      <p class="hint">Sửa trực tiếp nếu AI đọc sai: đổi nhóm, tên, điều luật, số vụ/bị can, hình phạt. Mọi bảng phía dưới tự tính lại. Dòng tô vàng là chỗ AI không chắc.</p>
+      <div id="warnings"></div>
+      <div id="stages"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">3</span> Kiểm tra khớp số</h2>
+      <div id="checks"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">4</span> Số liệu quy đổi theo dòng biểu</h2>
+      <div class="subtabs">
+        <button data-b="b02" class="on">Biểu 02</button>
+        <button data-b="b03">Biểu 03</button>
+        <button data-b="b04">Biểu 04</button>
+        <button data-b="b10">Biểu 10</button>
+        <button data-b="b13">Biểu 13 / 13.2 / 14</button>
+      </div>
+      <div id="bieu"></div>
+    </div>
+
+    <div class="card">
+      <div class="row space">
+        <h2><span class="num">5</span> Bản ghi chép chuẩn (gửi cho Claude để điền thống kê)</h2>
+        <div class="row">
+          <button id="btnCopy" class="primary">Sao chép</button>
+          <button id="btnTxt" class="ghost">Tải .txt</button>
+          <button id="btnJson" class="ghost">Tải .json</button>
+        </div>
+      </div>
+      <textarea id="transcript" spellcheck="false"></textarea>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TAB QUY ƯỚC ============ -->
+<section id="tab-quyuoc" class="tab">
+  <div class="card prose" id="quyuocBox"></div>
+</section>
+
+<!-- ============ TAB CÀI ĐẶT ============ -->
+<section id="tab-caidat" class="tab">
+  <div class="card">
+    <h2>Khóa Gemini API</h2>
+    <p class="hint">Lấy miễn phí tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> bằng tài khoản Google. Khóa chỉ lưu trong trình duyệt của máy này, không gửi đi đâu ngoài máy chủ Google.</p>
+    <div class="form">
+      <label>API key <input id="apiKey" type="password" placeholder="AIza..." autocomplete="off"></label>
+      <label>Mô hình
+        <input id="model" list="models" value="gemini-2.5-pro">
+        <datalist id="models">
+          <option value="gemini-2.5-pro"><option value="gemini-2.5-flash"><option value="gemini-3-pro-preview"><option value="gemini-flash-latest"><option value="gemini-pro-latest">
+        </datalist>
+      </label>
+      <label class="chk"><input type="checkbox" id="remember" checked> Ghi nhớ khóa trên máy này</label>
+      <div class="row"><button id="btnSave" class="primary">Lưu</button><button id="btnForget" class="ghost">Xóa khóa</button><span id="saveMsg" class="status"></span></div>
+    </div>
+    <p class="hint warn">Lưu ý bảo mật: ảnh sổ có họ tên bị can. Chỉ dùng tài khoản/khóa của đơn vị và tuân thủ quy định bảo vệ bí mật nhà nước, dữ liệu cá nhân của Ngành khi gửi ảnh lên dịch vụ AI.</p>
+  </div>
+</section>
+</main>
+
+<footer>VKSND khu vực 3 – Quảng Trị · Công cụ hỗ trợ, số liệu phải được Kiểm sát viên đối chiếu trước khi nhập phần mềm thống kê.</footer>
+
+<script src="prompt.js"></script>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
