@@ -563,6 +563,12 @@ function repairColumns(g) {
     });
   });
 }
+// a và b chỉ khác nhau ở các chữ số hay nhầm khi viết tay (7 ↔ 2, 7 ↔ 1, 4 ↔ 9)
+function digitAlt(a, b) {
+  const x = String(a), y = String(b); if (x === y) return true; if (x.length !== y.length) return false;
+  const ok = new Set(["72", "27", "71", "17", "49", "94"]);
+  return [...x].every((c, i) => c === y[i] || ok.has(c + y[i]));
+}
 const toInt = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
 function vb(s) { const m = String(s || "").match(/(\d+)\s*(?:\/|v)\s*(\d+)/i); return m ? { v: +m[1], b: +m[2] } : null; }
 const fmt = (v, b) => `${v}/${b}`;
@@ -602,12 +608,25 @@ function compute(m) {
       if (moiSo) { moi = moiSo; notes.push(`Mục Mới không liệt kê tên – lấy số sổ ghi ${fmt(moiSo.v, moiSo.b)}`); }
       else if (fallbackMoi && (fallbackMoi.v || fallbackMoi.b)) { moi = fallbackMoi; notes.push(`Mục Mới không có – lấy bằng số đề nghị truy tố của Điều tra ${fmt(fallbackMoi.v, fallbackMoi.b)}`); }
     }
-    const inc = add(moi, sum(L, isIn(...otherInc)));
+    let inc = add(moi, sum(L, isIn(...otherInc)));
     const dec = add(sum(L, isIn(...decCodes)), extraDec(L));
     let cu = vb(td.cu), cuSuyRa = false;
     const tsSo = vb(td.ts);
+    // Số Cũ hay bị đọc nhầm 7 → 2/1. Nếu đổi chữ số 2/1 ↔ 7 làm cho TS = Cũ + Mới (tiêu đề) + các mục tăng khác − giảm thì sửa luôn.
+    if (cu && tsSo && moiSo) {
+      const others = add(sum(L, isIn(...otherInc)), neg(dec));
+      const cands = [add(tsSo, neg(moiSo), neg(others)), add(tsSo, neg(moiSo), sum(L, isIn("PH", "DTBS", "TACH")), neg(others))];
+      const fixed = cands.find(c => (c.v !== cu.v || c.b !== cu.b) && digitAlt(cu.v, c.v) && digitAlt(cu.b, c.b));
+      if (fixed) { G.cuSua = `${fmt(cu.v, cu.b)} → ${fmt(fixed.v, fixed.b)}`; cu = fixed; td.cu = fmt(fixed.v, fixed.b); }
+    }
+    if (G.cuSua) notes.push(`Số Cũ AI đọc ${G.cuSua.split(' → ')[0]} không khớp TS ${td.ts} − Mới ${td.moi}; đổi chữ số 2/1 ↔ 7 thì khớp → đã sửa Cũ thành ${G.cuSua.split(' → ')[1]} (xem lại ảnh)`);
     if (!cu && tsSo) { cu = add(tsSo, neg(inc), dec); cuSuyRa = true; notes.push(`Không đọc được số Cũ – suy ra từ TS sổ ghi: Cũ = ${fmt(cu.v, cu.b)} (kiểm tra lại với H/c tháng trước)`); }
     cu = cu || { v: 0, b: 0 };
+    // Tiêu đề sổ tự khớp (TS = Cũ + Mới + tăng khác − giảm) mà danh sách Mới cộng lệch → danh sách bị đọc sai/thiếu, dùng số tiêu đề cho tổng (Biểu 02/03)
+    if (tsSo && moiSo && L.some(isIn(...newCodes)) && (mList.v !== moiSo.v || mList.b !== moiSo.b)) {
+      const t = add(cu, moiSo, sum(L, isIn(...otherInc)), neg(dec));
+      if (t.v === tsSo.v && t.b === tsSo.b) { moi = moiSo; inc = add(moi, sum(L, isIn(...otherInc))); notes.push(`Danh sách Mới cộng được ${fmt(mList.v, mList.b)} nhưng tiêu đề sổ tự khớp với Mới ${fmt(moiSo.v, moiSo.b)} – dùng số tiêu đề để tính tổng; xem lại danh sách Mới (Biểu 10 lấy theo danh sách)`); }
+    }
     const ts = add(cu, inc, neg(dec));
     return { G, L, td, s, cu, cuSuyRa, moi, mList, moiSo, inc, dec, ts, notes };
   };
@@ -617,7 +636,7 @@ function compute(m) {
     const s = x.s, ktdt = sum(x.L, isIn("KTDT", "KTDT_L")), dc = s("DC"), tdc = s("TDC");
     const gq = add(ktdt, dc);
     const mbc = s("M_BC");
-    const mOnly = x.L.some(isIn("M", "M_BC")) ? s("M") : { v: x.moi.v, b: x.moi.b - mbc.b };
+    const mOnly = x.L.some(isIn("M", "M_BC")) && x.moi === x.mList ? s("M") : { v: x.moi.v, b: x.moi.b - mbc.b };
     r.DT = { ...x, gq, ktdt, ktdtl: s("KTDT_L"), dc, tdc, hc: add(x.ts, neg(gq), neg(tdc)), hcList: s("HC"),
       m: mOnly, mbc, dtl: s("DTL"), dtbs: s("DTBS"), ph: s("PH"), tach: s("TACH"), nhap: s("NHAP"), cd: s("CD"), cdi: s("CDI") };
   }
@@ -815,7 +834,7 @@ function checks(m, r) {
   [["DT", "Điều tra"], ["TT", "Truy tố"], ["XX", "Xét xử"]].forEach(([kk, name]) => {
     k = kk;
     const x = r[k], td = g[k].tieu_de;
-    x.notes.forEach(t => out.push({ ok: /Không đọc được/.test(t) ? "warn" : true, msg: `${name}: ${t}${/Cũ/.test(t) ? " – nên nhập đúng số ở ô Cũ" : ""}.` }));
+    x.notes.forEach(t => out.push({ ok: /Không đọc được|đã sửa|Danh sách Mới/.test(t) ? "warn" : true, msg: `${name}: ${t}${/Cũ/.test(t) ? " – nên nhập đúng số ở ô Cũ" : ""}.` }));
     { const cuSo = vb(td.cu), tsSo = vb(td.ts);
       if (cuSo && tsSo && !x.cuSuyRa) {
         const need = { v: tsSo.v - x.inc.v + x.dec.v, b: tsSo.b - x.inc.b + x.dec.b };
