@@ -804,7 +804,12 @@ function checks(m, r) {
       if (lst.v !== moiSo.v || lst.b !== moiSo.b) out.push({ ok: false, st: k, msg: `${name} – danh sách Mới cộng được <b>${fmt(lst.v, lst.b)}</b>, sổ ghi Mới <b>${fmt(moiSo.v, moiSo.b)}</b> – có thể AI chép trùng/thiếu một dòng, hoặc dòng bị gạch chưa đánh dấu "Gạch".` });
     }
     if (!x.cuSuyRa) cmp(`${name} – TS`, td.ts, x.ts);
-    if (k !== "XX") cmp(`${name} – gq (theo cách tính phần mềm)`, td.gq, x.gq);
+    if (k !== "XX") {
+      const gs = vb(td.gq), withTdc = { v: x.gq.v + x.tdc.v, b: x.gq.b + x.tdc.b }, withAll = { v: withTdc.v + (x.cdi?.v || 0), b: withTdc.b + (x.cdi?.b || 0) };
+      if (gs && !(gs.v === x.gq.v && gs.b === x.gq.b) && ((gs.v === withTdc.v && gs.b === withTdc.b) || (gs.v === withAll.v && gs.b === withAll.b)))
+        out.push({ ok: "warn", msg: `${name} – gq: sổ ghi <b>${fmt(gs.v, gs.b)}</b> là đã gộp cả TĐC${x.cdi?.v ? "/chuyển đi" : ""}; phần mềm tách riêng nên gq đúng là <b>${fmt(x.gq.v, x.gq.b)}</b> (TĐC ${fmt(x.tdc.v, x.tdc.b)} nhập dòng 134/141) – không phải lỗi đọc.` });
+      else cmp(`${name} – gq (theo cách tính phần mềm)`, td.gq, x.gq);
+    }
     cmp(`${name} – H/c`, td.hc, x.hc);
     if (x.hcList.v || x.hcList.b) {
       const ok = x.hcList.v === x.hc.v && x.hcList.b === x.hc.b;
