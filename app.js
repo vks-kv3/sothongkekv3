@@ -146,11 +146,11 @@ function shrink(file, max = 1600) {
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       const dataUrl = c.toDataURL("image/jpeg", 0.82);
-      const k2 = Math.min(1, 700 / Math.max(img.width, img.height));
+      const k2 = Math.min(1, 1000 / Math.max(img.width, img.height));
       const c2 = document.createElement("canvas");
       c2.width = Math.round(img.width * k2); c2.height = Math.round(img.height * k2);
       c2.getContext("2d").drawImage(img, 0, 0, c2.width, c2.height);
-      const ctx = c2.toDataURL("image/jpeg", 0.6).split(",")[1];
+      const ctx = c2.toDataURL("image/jpeg", 0.7).split(",")[1];
       URL.revokeObjectURL(img.src);
       res({ name: file.webkitRelativePath || file.name, dataUrl, b64: dataUrl.split(",")[1], ctx });
     };
@@ -379,38 +379,48 @@ function stageLines(m, st) {
     (x.gach_bo ? "X" : "") + (x.chua_nhan_lai && /TRA/.test(x.nhom) ? "C" : "") + (x.toa_tra ? "T" : ""), x.ghi_chu].join("|")));
   return L.join("\n");
 }
+// Đọc lại: gửi TẤT CẢ các trang của tháng trong một lần, kèm kết quả lần đầu của cả 3 phần,
+// để AI xếp lại đúng phần các dòng nằm ở trang nối tiếp và sửa chữ số đọc sai.
 async function recheck(auto, modelArg) {
   const todo = stagesToFix();
   if (!todo.length) return;
   const model = (modelArg || $("#model").value || DEFAULT_MODEL).trim();
   const m = M(), t0 = Date.now();
+  const sts = todo.map(x => x.st);
+  const names = sts.map(st => STAGE_NAME[st]).join(", ");
   const msg = t => { status(t); const e = $("#recheckMsg"); if (e) e.innerHTML = t; };
-  msg(`<span class="spin"></span> ${auto ? "Có phần chưa khớp – " : ""}đang nhờ AI đọc lại: ${todo.map(x => STAGE_NAME[x.st]).join(", ")}…`);
-  const fixed = [];
-  await Promise.all(todo.map(async ({ st, msgs }) => {
-    const g = m.giai_doan.find(x => x.ma === st);
-    let pages = [...new Set(g.muc.map(x => x.trang).filter(x => x !== undefined && images[x]))].sort((a, b) => a - b);
-    if (!pages.length) pages = images.map((_, i) => i);
-    const parts = [];
-    pages.forEach(i => { parts.push({ text: `Ảnh trang ${i + 1}:` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: images[i].b64 } }); });
-    parts.push({ text: `ĐỌC LẠI phần "${STAGE_NAME[st]}" của tháng ${m.thang}. Lần đầu đã chép như sau (định dạng dòng):\n${stageLines(m, st)}\n\nKiểm tra cộng số thấy lệch:\n- ${msgs.join("\n- ")}\n\nHãy nhìn lại thật kỹ ảnh, CHỈ phần "${STAGE_NAME[st]}" (kể cả phần tiếp nối sang trang sau), đặc biệt từng chữ số của số vụ/bị can (7 viết như chữ J, 1 viết như chữ l, 4 hở đầu), dòng bị gạch, dòng chép trùng, dòng Cũ. Trả về TOÀN BỘ lại phần này: dòng THANG, dòng TD|${st}|… và mọi dòng R|${st}|… theo đúng định dạng dòng. Không chép phần khác.` });
-    try {
-      const res = await gemini(model, parts);
-      const mm = (res.cac_thang || []).find(x => !x.thang || x.thang === m.thang) || (res.cac_thang || [])[0];
-      const ng = mm && (mm.giai_doan || []).find(x => x.ma === st);
-      if (!ng || !(ng.muc || []).length) return;
-      const norm = normalize({ cac_thang: [{ thang: m.thang, giai_doan: [ng] }] }).cac_thang[0].giai_doan.find(x => x.ma === st);
-      norm.muc.forEach(x => { x.trang = pages[0]; });
-      const before = JSON.stringify(g.muc.map(x => [x.nhom, x.ten, x.dieu, x.vu, x.bc, x.gach_bo]));
-      g.muc = norm.muc;
-      Object.entries(norm.tieu_de).forEach(([k, v]) => { if (v) g.tieu_de[k] = v; });
-      if (JSON.stringify(g.muc.map(x => [x.nhom, x.ten, x.dieu, x.vu, x.bc, x.gach_bo])) !== before) fixed.push(STAGE_NAME[st]);
-    } catch (e) { /* giữ kết quả cũ */ }
-  }));
+  msg(`<span class="spin"></span> ${auto ? "Có phần chưa khớp – " : ""}đang nhờ AI đọc lại toàn bộ các trang cho phần: ${names}…`);
+  const parts = [];
+  images.forEach((im, i) => { parts.push({ text: `Ảnh trang ${i + 1}/${images.length}:` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: im.b64 } }); });
+  parts.push({ text: `ĐỌC LẠI tháng ${m.thang}. Các ảnh trên là các trang liên tiếp của sổ theo thứ tự. Lần đầu (mỗi trang đọc riêng) đã chép cả 3 phần như sau:
+${Object.keys(STAGES).map(st => stageLines(m, st)).join("\n")}
+
+Kiểm tra cộng số thấy lệch ở phần: ${names}
+- ${todo.flatMap(x => x.msgs).join("\n- ")}
+
+Nguyên nhân hay gặp: dòng ở đầu một trang là phần tiếp nối của trang trước nhưng bị xếp nhầm phần/nhóm (ví dụ danh sách truy tố của phần Truy tố bị xếp vào Mới hoặc vào phần Xét xử); chữ số đọc sai (7 viết như chữ J, 1 như chữ l); chép trùng một dòng; dòng bị gạch chưa đánh cờ X; danh sách Truy tố – Mới thường không liệt kê tên (chỉ ghi số).
+Hãy đọc lại từ đầu, theo đúng thứ tự trang, và trả về TOÀN BỘ lại các phần: ${names} – gồm dòng THANG, dòng TD và mọi dòng R của các phần đó, theo đúng định dạng dòng. Mỗi vụ chỉ một dòng. Không trả về phần khác.` });
+  let fixed = [], err = "";
+  try {
+    const res = await gemini(model, parts);
+    const mm = (res.cac_thang || []).find(x => !x.thang || x.thang === m.thang) || (res.cac_thang || [])[0];
+    const norm = mm && normalize({ cac_thang: [{ thang: m.thang, giai_doan: mm.giai_doan || [] }] }).cac_thang[0];
+    sts.forEach(st => {
+      const ng = norm && norm.giai_doan.find(x => x.ma === st);
+      if (!ng || !ng.muc.length) return;
+      const g = m.giai_doan.find(x => x.ma === st);
+      const sig = list => JSON.stringify(list.map(x => [x.nhom, x.ten, x.dieu, x.vu, x.bc, x.gach_bo]));
+      const before = sig(g.muc);
+      g.muc = ng.muc;
+      Object.entries(ng.tieu_de).forEach(([k, v]) => { if (v) g.tieu_de[k] = v; });
+      if (sig(g.muc) !== before) fixed.push(STAGE_NAME[st]);
+    });
+  } catch (e) { err = e.message; }
   renderAll();
   const left = stagesToFix();
   const sec = Math.round((Date.now() - t0) / 1000);
-  status(`Đã đọc lại (${sec} giây)${fixed.length ? ", có sửa ở: " + fixed.join(", ") : ", AI giữ nguyên cách đọc"}. ${left.length ? "Vẫn còn chỗ lệch – xem các dòng ✖ và dòng tô vàng, đối chiếu với ảnh để sửa tay." : "Các số đã khớp."}`, !!left.length);
+  status(err ? `Đọc lại không thành công: ${esc(err)}` :
+    `Đã đọc lại (${sec} giây)${fixed.length ? ", có sửa ở: " + fixed.join(", ") : ", AI giữ nguyên cách đọc"}. ${left.length ? "Vẫn còn chỗ lệch – xem các dòng ✖ và dòng tô vàng, đối chiếu với ảnh để sửa tay (hoặc bấm đọc lại thêm lần nữa)." : "Các số đã khớp."}`, !!(err || left.length));
 }
 
 /* ---------------- Dữ liệu ---------------- */
