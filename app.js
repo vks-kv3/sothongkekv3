@@ -173,6 +173,8 @@ function status(msg, bad) { $("#status").innerHTML = msg; $("#status").style.col
 
 /* ---------------- Gọi Gemini ---------------- */
 const MODEL_GONE = /no longer available|not found|not supported|deprecated|is not available|unknown model/i;
+const BUSY = /high demand|overloaded|unavailable|try again later|RESOURCE_EXHAUSTED|rate limit|quota/i;
+const FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"];
 $("#btnRead").onclick = async () => {
   if (!apiKey()) { status("Chưa có API key – vào tab <b>Cài đặt</b> để nhập.", true); $$(".tabs button")[2].click(); return; }
   let model = ($("#model").value || DEFAULT_MODEL).trim();
@@ -193,18 +195,39 @@ $("#btnRead").onclick = async () => {
       parts.push({ inline_data: { mime_type: "image/jpeg", data: images[i].b64 } });
       return parts;
     };
-    const runOne = async (m, i) => { const r = await gemini(m, pageParts(i)); done++; tick(); return r; };
-    const runAll = m => pool(images.map((_, i) => () => runOne(m, i)), n > 12 ? 3 : 4);
-    let results;
-    try { results = await runAll(model); }
-    catch (e) {
-      if (!MODEL_GONE.test(e.message)) throw e;
-      const alt = await pickModel();
-      if (!alt || alt === model) throw e;
-      model = alt; $("#model").value = alt; done = 0;
-      try { localStorage.setItem(LS.model, alt); } catch (_) {}
-      results = await runAll(model);
-    }
+    // Danh sách mẫu dự phòng: mẫu đang chọn trước, rồi các mẫu Flash/Pro khác mà khóa được dùng.
+    let candidates = null, active = model;
+    const getCandidates = async () => {
+      if (!candidates) {
+        const listed = await listModels();
+        candidates = [...new Set([model, ...listed, ...FALLBACK_MODELS])];
+      }
+      return candidates;
+    };
+    const runOne = async i => {
+      let lastErr;
+      const tried = new Set();
+      while (true) {
+        const m = active;
+        tried.add(m);
+        try {
+          const r = await gemini(m, pageParts(i));
+          done++; tick(); return r;
+        } catch (e) {
+          lastErr = e;
+          if (!(BUSY.test(e.message) || MODEL_GONE.test(e.message) || e.status === 429 || e.status >= 500)) throw e;
+          if (/per day|daily/i.test(e.message)) throw e;
+          const next = (await getCandidates()).find(x => !tried.has(x));
+          if (!next) throw lastErr;
+          if (active === m) {           // trang đầu tiên gặp lỗi đổi mẫu cho cả lượt
+            active = next; model = next; $("#model").value = next;
+            status(`<span class="spin"></span> Mẫu ${esc(m)} đang quá tải, chuyển sang ${esc(next)}…`);
+          }
+        }
+      }
+    };
+    const results = await pool(images.map((_, i) => () => runOne(i)), n > 12 ? 3 : 4);
+    if (active !== ($("#model").dataset.saved || "")) { try { localStorage.setItem(LS.model, active); } catch (_) {} }
     setData(normalize(mergePages(results)));
     status(`Đã đọc xong ${n} trang trong ${Math.round((Date.now() - t0) / 1000)} giây. Hãy soát lại từng dòng ở bước 2.`);
   } catch (e) {
@@ -241,8 +264,8 @@ function mergePages(results) {
   if (!months.length) throw new Error("AI không nhận ra nội dung sổ trong ảnh.");
   return { cac_thang: months };
 }
-// Lấy danh sách mẫu khóa API được dùng, chọn mẫu Flash (hoặc Pro) ổn định mới nhất
-async function pickModel() {
+// Lấy danh sách mẫu khóa API được dùng (Flash trước, mới nhất trước)
+async function listModels() {
   try {
     const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": apiKey() } });
     const j = await r.json();
@@ -252,9 +275,10 @@ async function pickModel() {
     const ver = n => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)[1]);
     ok.sort((a, b) => ver(b) - ver(a) || (a.includes("flash") ? -1 : 1));
     fillModelList(ok);
-    return ok[0] || null;
-  } catch (e) { return null; }
+    return ok;
+  } catch (e) { return []; }
 }
+async function pickModel() { return (await listModels())[0] || null; }
 function fillModelList(names) {
   if (!names.length) return;
   $("#models").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
@@ -273,7 +297,7 @@ async function gemini(model, parts) {
   }
 }
 async function geminiCall(model, parts, opts) {
-  const waits = [3, 8, 20, 40];
+  const waits = [2, 5];   // thử lại nhanh; quá tải lâu thì chuyển mẫu khác
   for (let k = 0; ; k++) {
     try { return await geminiOnce(model, parts, opts); }
     catch (e) {
