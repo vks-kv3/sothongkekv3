@@ -57,7 +57,7 @@ Các ghi chú cuối trang: loai = "CTN" (người chưa thành niên phạm t�
 ## Yêu cầu đầu ra – ĐỊNH DẠNG DÒNG GỌN (để trả lời nhanh)
 Không dùng JSON, không markdown, không giải thích. Mỗi thông tin một dòng, các trường cách nhau bằng dấu "|", trường trống để trống (có thể bỏ các trường trống ở cuối dòng). Không dùng dấu "|" trong nội dung.
 THANG|MM/YYYY                                   ← mở đầu mỗi tháng (ghi lại nếu trang có tiêu đề tháng)
-TD|giai_đoạn|ts|cu|moi|gq|hc|khac               ← số tiêu đề của một phần; giai_đoạn = DT, TT hoặc XX
+TD|giai_đoạn|ts|cu|moi|gq|hc|khac               ← số tiêu đề của một phần; giai_đoạn = DT, TT hoặc XX (viết không dấu). BẮT BUỘC mỗi phần có một dòng TD, kể cả khi chỉ đọc được vài số (ô nào không có thì để trống).
 R|giai_đoạn|nhom|stt|ten|dieu|vu|bc|can_cu|hinh_phat|co|ghi_chu|nghi_van   ← mỗi vụ một dòng
 CD|loai|noi_dung                                ← ghi chú chuyên đề
 NV|nội dung                                     ← chỗ đọc không rõ / số không khớp

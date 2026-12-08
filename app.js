@@ -243,7 +243,7 @@ $("#btnRead").onclick = async () => {
       // Gộp cả tháng: 1 lượt gọi, AI thấy đủ các trang nên xếp đúng phần các dòng ở trang nối tiếp.
       const parts = [];
       images.forEach((im, i) => { parts.push({ text: `Ảnh trang ${i + 1}/${n}:` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: im.b64 } }); });
-      parts.push({ text: `Đây là ${n} trang liên tiếp của sổ số liệu thống kê, theo đúng thứ tự. Hãy chép lại toàn bộ theo quy ước và định dạng dòng. Mỗi khi bắt đầu chép nội dung của một trang ảnh mới, ghi dòng TRANG|số thứ tự ảnh (ví dụ TRANG|2). Dòng ở đầu một trang thường là phần tiếp nối của trang trước – xếp vào đúng phần và mục đang dở.` });
+      parts.push({ text: `Đây là ${n} trang liên tiếp của sổ số liệu thống kê, theo đúng thứ tự. Hãy chép lại toàn bộ theo quy ước và định dạng dòng. Mỗi khi bắt đầu chép nội dung của một trang ảnh mới, ghi dòng TRANG|số thứ tự ảnh (ví dụ TRANG|2). Dòng ở đầu một trang thường là phần tiếp nối của trang trước – xếp vào đúng phần và mục đang dở. BẮT BUỘC: mỗi phần (DT, TT, XX) phải có đúng một dòng TD chép các số TS, Cũ, Mới, gq, H/c sổ ghi; mã phần viết không dấu: DT, TT, XX.` });
       const onText = t => { const k = (t.match(/^R\|/gm) || []).length; const pg = (t.match(/^TRANG\|(\d+)/gm) || []).pop(); label = `– đã nhận ${k} dòng${pg ? ", đang ở trang " + pg.split("|")[1] : ""}`; tick(); };
       const out = await withFallback(m => gemini(m, parts, false, onText), onSwitch);
       results = [out.r]; model = out.model; done = n;
@@ -413,6 +413,21 @@ async function geminiOnce(model, parts, { mode, schema, think, onText }) {
   if (!text) throw new Error("AI không trả về nội dung (" + (j.candidates?.[0]?.finishReason || "không rõ") + ").");
   return text;
 }
+// Chuẩn hóa mã do AI viết lệch (có dấu, gạch nối…)
+const deAcc = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D");
+function normSt(x) {
+  const t = deAcc(x).toUpperCase().replace(/[^A-Z]/g, "");
+  return { DT: "DT", DIEUTRA: "DT", TT: "TT", TRUYTO: "TT", XX: "XX", XETXU: "XX" }[t] || "";
+}
+function normTag(x) {
+  const t = deAcc(x).toUpperCase().replace(/[^A-Z]/g, "");
+  return { TD: "TD", TIEUDE: "TD", HDR: "TD", HEADER: "TD", R: "R", ROW: "R", DONG: "R", THANG: "THANG", TRANG: "TRANG", CD: "CD", CHUYENDE: "CD", NV: "NV", NGHIVAN: "NV" }[t] || t;
+}
+function normNhom(x) {
+  const t = deAcc(x).toUpperCase().replace(/[\s\-\/]+/g, "_").replace(/[^A-Z_]/g, "");
+  const alias = { H_C: "HC", HIEN_CON: "HC", CON_LAI: "HC", MOI: "M", MS: "M", MBC: "M_BC", KTDTL: "KTDT_L", TRA: "TRA_DT", TRADT: "TRA_DT", TA_TRA: "TA_TRA", TATRA: "TA_TRA", DTBSTA: "DTBS_TA", TTL: "TT_L", TTTC: "TT_TC", T: "TACH", N: "NHAP", CDI: "CDI" };
+  return alias[t] || t;
+}
 // Chuyển kết quả dạng dòng gọn thành cấu trúc dữ liệu; trả null nếu không nhận ra dòng nào
 function parseLines(text) {
   const months = []; let cur = null, n = 0, page;
@@ -421,11 +436,18 @@ function parseLines(text) {
   text.replace(/```\w*/g, "").split(/\r?\n/).forEach(raw => {
     const line = raw.trim(); if (!line) return;
     const f = line.split("|").map(x => x.trim());
-    const tag = f[0].toUpperCase();
+    const tag = normTag(f[0]);
+    if (f.length > 1) f[1] = normSt(f[1]) || f[1];
     if (tag === "TRANG") { page = Math.max(0, toInt(f[1]) - 1); return; }
     if (tag === "THANG") { const t = f[1] || ""; if (!cur || (cur.thang && t && cur.thang !== t)) month(t); else if (t) cur.thang = t; n++; }
     else if (tag === "TD" && STAGES[f[1]]) {
-      const g = stage(f[1]); ["ts", "cu", "moi", "gq", "hc", "khac"].forEach((k, i) => { if (f[i + 2]) g.tieu_de[k] = f[i + 2]; }); n++;
+      const g = stage(f[1]); const keys = ["ts", "cu", "moi", "gq", "hc", "khac"];
+      f.slice(2).forEach((val, i) => {
+        if (!val) return;
+        const kv = val.match(/^(ts|tổng số|tong so|cũ|cu|mới|moi|ms|gq|giải quyết|h\/c|hc|còn lại|khac|khác)\s*[:=]\s*(.*)$/i);
+        if (kv) { const k = deAcc(kv[1]).toLowerCase().replace(/\s+/g, ""); const map = { ts: "ts", tongso: "ts", cu: "cu", moi: "moi", ms: "moi", gq: "gq", giaiquyet: "gq", "h/c": "hc", hc: "hc", conlai: "hc", khac: "khac" }; if (map[k] && kv[2]) g.tieu_de[map[k]] = kv[2]; }
+        else if (keys[i]) g.tieu_de[keys[i]] = val;
+      }); n++;
     } else if (tag === "R" && STAGES[f[1]]) {
       const co = (f[10] || "").toUpperCase();
       stage(f[1]).muc.push({ nhom: f[2], stt: f[3] || "", ten: f[4] || "", dieu: f[5] || "", vu: toInt(f[6]), bc: toInt(f[7]),
@@ -509,7 +531,9 @@ function normalize(j) {
     m.giai_doan = Object.keys(STAGES).map(ma => {
       const g = byMa[ma] || { ma, tieu_de: {}, muc: [] };
       g.tieu_de = g.tieu_de || {};
-      g.muc = (g.muc || []).map(x => ({ nhom: NHOM[ma][x.nhom] ? x.nhom : "KHAC", stt: x.stt || "", ten: x.ten || "", dieu: String(x.dieu || "").trim(),
+      g.muc = (g.muc || []).map(x => { const nh = normNhom(x.nhom); x.nhom = NHOM[ma][nh] ? nh : (NHOM[ma][x.nhom] ? x.nhom : "KHAC");
+        if (x.nhom === "XX" && !x.hinh_phat && /CTKGG|treo|tù|tu |\d+\s*(n|th|tháng|năm)\b|PT\s*\d/i.test(x.ghi_chu || "")) { x.hinh_phat = x.ghi_chu; x.ghi_chu = ""; }
+        return x; }).map(x => ({ nhom: x.nhom, stt: x.stt || "", ten: x.ten || "", dieu: String(x.dieu || "").trim(),
         vu: toInt(x.vu), bc: toInt(x.bc), can_cu: x.can_cu || "", hinh_phat: x.hinh_phat || "", chua_nhan_lai: x.chua_nhan_lai ?? (x.nhom === "TRA_DT"),
         toa_tra: !!x.toa_tra, gach_bo: !!x.gach_bo, ghi_chu: x.ghi_chu || "", nghi_van: x.nghi_van || "", trang: x.trang }));
       return g;
@@ -577,6 +601,7 @@ function compute(m) {
     r.DT = { ...x, gq, ktdt, ktdtl: s("KTDT_L"), dc, tdc, hc: add(x.ts, neg(gq), neg(tdc)), hcList: s("HC"),
       m: mOnly, mbc, dtl: s("DTL"), dtbs: s("DTBS"), ph: s("PH"), tach: s("TACH"), nhap: s("NHAP"), cd: s("CD"), cdi: s("CDI") };
   }
+  postHc(r.DT, add(r.DT.gq, r.DT.tdc));
   // TRUY TỐ
   {
     const traChuaF = L => sum(L, y => y.nhom === "TRA_DT" && y.chua_nhan_lai);
@@ -587,6 +612,7 @@ function compute(m) {
       m: x.moi, hl: s("HL"), dtbsta: s("DTBS_TA"), ph: s("PH"), tach: s("TACH"), nhap: s("NHAP"), cd: s("CD"), cdi: s("CDI"),
       tra: s("TRA_DT"), traChua: traChuaF(x.L), traKhongToa: sum(x.L, y => y.nhom === "TRA_DT" && !y.toa_tra) };
   }
+  postHc(r.TT, add(r.TT.gq, r.TT.tdc));
   // XÉT XỬ
   {
     const traChuaF = L => sum(L, y => y.nhom === "TA_TRA" && y.chua_nhan_lai);
@@ -595,7 +621,17 @@ function compute(m) {
     r.XX = { ...x, xx, dc, tdc, hc: add(x.ts, neg(xx), neg(dc), neg(tdc)), hcList: s("HC"),
       m: x.moi, tc: s("TC"), dtbs: s("DTBS"), hx: s("HX"), ph: s("PH"), cdi: s("CDI"), tra: s("TA_TRA"), traChua: traChuaF(x.L) };
   }
+  postHc(r.XX, add(r.XX.xx, r.XX.dc, r.XX.tdc));
   return r;
+  // Sổ không đọc được cả TS lẫn Cũ nhưng có danh sách H/c → suy ra ngược: Cũ = H/c + giải quyết + TĐC − tăng + giảm
+  function postHc(R, removed) {
+    if (vb(R.td.cu) || vb(R.td.ts) || !(R.hcList.v || R.hcList.b)) return;
+    R.cu = add(R.hcList, removed, neg(R.inc), R.dec);
+    R.ts = add(R.cu, R.inc, neg(R.dec));
+    R.hc = { ...R.hcList };
+    R.cuSuyRa = true;
+    R.notes.push(`Không đọc được TS và Cũ – suy ra từ danh sách H/c: Cũ = ${fmt(R.cu.v, R.cu.b)}, TS = ${fmt(R.ts.v, R.ts.b)} (kiểm tra lại với sổ)`);
+  }
 }
 
 /* Hình phạt → cột Biểu 04 */
@@ -759,8 +795,8 @@ function checks(m, r) {
   [["DT", "Điều tra"], ["TT", "Truy tố"], ["XX", "Xét xử"]].forEach(([kk, name]) => {
     k = kk;
     const x = r[k], td = g[k].tieu_de;
-    x.notes.forEach(t => out.push({ ok: /Không đọc được số Cũ/.test(t) ? "warn" : true, msg: `${name}: ${t}${/Cũ/.test(t) ? " – nên nhập đúng số ở ô Cũ" : ""}.` }));
-    if (!vb(td.cu) && !vb(td.ts)) out.push({ ok: false, msg: `${name}: chưa có số "Cũ" và "TS" – nhập ở ô Cũ để tính tổng thụ lý.` });
+    x.notes.forEach(t => out.push({ ok: /Không đọc được/.test(t) ? "warn" : true, msg: `${name}: ${t}${/Cũ/.test(t) ? " – nên nhập đúng số ở ô Cũ" : ""}.` }));
+    if (!vb(td.cu) && !vb(td.ts) && !x.cuSuyRa) out.push({ ok: false, st: k, msg: `${name}: chưa có số "Cũ" và "TS" – nhập ở ô Cũ để tính tổng thụ lý.` });
     // danh sách Mới so với số Mới sổ ghi
     const moiSo = vb(td.moi);
     if (moiSo && x.L.some(isIn("M", "M_BC"))) {
