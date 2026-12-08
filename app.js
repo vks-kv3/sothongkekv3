@@ -541,6 +541,7 @@ function normalize(j) {
       repairGqAsMoi(g);
       repairMoiHc(g);
       repairDcNote(g);
+      fixTdcToDc(g);
       return g;
     });
     m.chuyen_de = m.chuyen_de || [];
@@ -590,7 +591,7 @@ function saveHc(m) {
 }
 // Điều luật gặp trong thống kê của đơn vị (Biểu 10 năm 2026). Đọc ra điều lạ mà đổi chữ số hay nhầm thì ra điều quen → sửa.
 const DIEU_QUEN = new Set("128 134 138 145 146 168 170 171 173 174 175 178 180 190 191 201 215 226 227 232 249 250 251 255 260 304 318 319 321 322 348".split(" "));
-const DIEU_ALT = { "2": ["7"], "8": ["7"], "1": ["7"], "3": ["7"], "9": ["4"], "4": ["9"], "7": ["2", "1"] };
+const DIEU_ALT = { "2": ["7"], "8": ["7"], "1": ["7", "2"], "3": ["7"], "9": ["4"], "4": ["9"], "7": ["2", "1"] };
 function repairDieu(g) {
   g.muc.forEach(x => {
     const d = String(x.dieu || "").replace(/\D/g, ""); if (!d || DIEU_QUEN.has(d)) return;
@@ -632,6 +633,13 @@ function repairDcNote(g) {
     else if (/\bD\s*[\/.]?\s*C\b|DINH CHI|XLCH|CHUYEN HUONG|230|155|157|91K2/.test(t)) to = "DC";
     if (to && to !== x.nhom) { x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Tự chuyển từ ${CODE[x.nhom]} sang ${CODE[to]} theo ghi chú "${x.ghi_chu || x.can_cu}"`; x.nhom = to; }
   });
+}
+// Sổ của đơn vị chỉ ghi TĐC cho vụ chưa xác định bị can ("Vụ 174: 1/0 (TĐC)"); vụ có tên người, có bị can mà bị xếp TĐC
+// trong khi giai đoạn chưa có dòng đình chỉ nào → gần như chắc là "(Đ/c)" bị đọc thành TĐC → chuyển sang ĐC.
+function fixTdcToDc(g) {
+  if (g.muc.some(x => x.nhom === "DC" && !x.gach_bo)) return;
+  g.muc.filter(x => x.nhom === "TDC" && !x.gach_bo && x.bc > 0 && !/^v[uụ]\b/i.test((x.ten || "").trim()) && !/229/.test(x.can_cu || ""))
+    .forEach(x => { x.nhom = "DC"; x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Tự chuyển TĐC → ĐC: vụ có bị can (${fmt(x.vu, x.bc)}), sổ thường ghi "(Đ/c)" – TĐC ở sổ này chỉ dùng cho vụ chưa xác định bị can. Xem lại ảnh.`; });
 }
 const toInt = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
 function vb(s) { const m = String(s || "").match(/(\d+)\s*(?:\/|v)\s*(\d+)/i); return m ? { v: +m[1], b: +m[2] } : null; }
