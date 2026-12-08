@@ -55,7 +55,7 @@ td.n,th.n{text-align:center;white-space:nowrap}
 .ed .w-n{width:52px}.ed .w-s{width:44px}
 .add{margin:8px 14px 12px;font-size:13px}
 .chk-ok,.chk-bad{padding:7px 10px;border-radius:8px;margin:5px 0;font-size:13.5px}
-.chk-ok{background:var(--ok)} .chk-bad{background:var(--bad)}
+.chk-ok{background:var(--ok)} .chk-bad{background:var(--bad)} .chk-warn{background:var(--warn);padding:7px 10px;border-radius:8px;margin:5px 0;font-size:13.5px}
 .subtabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}
 .subtabs button{font-size:13px;padding:6px 12px}
 .subtabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}

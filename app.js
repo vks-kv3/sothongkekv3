@@ -212,6 +212,7 @@ $("#btnRead").onclick = async () => {
         tried.add(m);
         try {
           const r = await gemini(m, pageParts(i));
+          (r?.cac_thang || []).forEach(mm => (mm.giai_doan || []).forEach(gg => (gg.muc || []).forEach(x => { x.trang = i; })));
           done++; tick(); return r;
         } catch (e) {
           lastErr = e;
@@ -229,7 +230,9 @@ $("#btnRead").onclick = async () => {
     const results = await pool(images.map((_, i) => () => runOne(i)), n > 12 ? 4 : 6);
     if (active !== ($("#model").dataset.saved || "")) { try { localStorage.setItem(LS.model, active); } catch (_) {} }
     setData(normalize(mergePages(results)));
+    clearInterval(timer);
     status(`Đã đọc xong ${n} trang trong ${Math.round((Date.now() - t0) / 1000)} giây. Hãy soát lại từng dòng ở bước 2.`);
+    if (stagesToFix().length) await recheck(true, model);
   } catch (e) {
     status("Lỗi: " + esc(e.message), true);
   } finally { clearInterval(timer); updateReadBtn(); }
@@ -362,6 +365,54 @@ function parseLines(text) {
   return n ? { cac_thang: months } : null;
 }
 
+/* ---------------- Đọc lại phần còn lệch ---------------- */
+const STAGE_NAME = { DT: "Điều tra", TT: "Truy tố", XX: "Xét xử" };
+function stagesToFix() {
+  if (!data || !images.length) return [];
+  const m = M(), cs = checks(m, compute(m));
+  return Object.keys(STAGES).map(st => ({ st, msgs: cs.filter(c => c.ok === false && c.st === st).map(c => c.msg.replace(/<[^>]+>/g, "")) })).filter(x => x.msgs.length);
+}
+function stageLines(m, st) {
+  const g = m.giai_doan.find(x => x.ma === st), td = g.tieu_de;
+  const L = [`THANG|${m.thang}`, `TD|${st}|${td.ts || ""}|${td.cu || ""}|${td.moi || ""}|${td.gq || ""}|${td.hc || ""}`];
+  g.muc.forEach(x => L.push(["R", st, x.nhom, x.stt, x.ten, x.dieu, x.vu, x.bc, x.can_cu, x.hinh_phat,
+    (x.gach_bo ? "X" : "") + (x.chua_nhan_lai && /TRA/.test(x.nhom) ? "C" : "") + (x.toa_tra ? "T" : ""), x.ghi_chu].join("|")));
+  return L.join("\n");
+}
+async function recheck(auto, modelArg) {
+  const todo = stagesToFix();
+  if (!todo.length) return;
+  const model = (modelArg || $("#model").value || DEFAULT_MODEL).trim();
+  const m = M(), t0 = Date.now();
+  const msg = t => { status(t); const e = $("#recheckMsg"); if (e) e.innerHTML = t; };
+  msg(`<span class="spin"></span> ${auto ? "Có phần chưa khớp – " : ""}đang nhờ AI đọc lại: ${todo.map(x => STAGE_NAME[x.st]).join(", ")}…`);
+  const fixed = [];
+  await Promise.all(todo.map(async ({ st, msgs }) => {
+    const g = m.giai_doan.find(x => x.ma === st);
+    let pages = [...new Set(g.muc.map(x => x.trang).filter(x => x !== undefined && images[x]))].sort((a, b) => a - b);
+    if (!pages.length) pages = images.map((_, i) => i);
+    const parts = [];
+    pages.forEach(i => { parts.push({ text: `Ảnh trang ${i + 1}:` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: images[i].b64 } }); });
+    parts.push({ text: `ĐỌC LẠI phần "${STAGE_NAME[st]}" của tháng ${m.thang}. Lần đầu đã chép như sau (định dạng dòng):\n${stageLines(m, st)}\n\nKiểm tra cộng số thấy lệch:\n- ${msgs.join("\n- ")}\n\nHãy nhìn lại thật kỹ ảnh, CHỈ phần "${STAGE_NAME[st]}" (kể cả phần tiếp nối sang trang sau), đặc biệt từng chữ số của số vụ/bị can (7 viết như chữ J, 1 viết như chữ l, 4 hở đầu), dòng bị gạch, dòng chép trùng, dòng Cũ. Trả về TOÀN BỘ lại phần này: dòng THANG, dòng TD|${st}|… và mọi dòng R|${st}|… theo đúng định dạng dòng. Không chép phần khác.` });
+    try {
+      const res = await gemini(model, parts);
+      const mm = (res.cac_thang || []).find(x => !x.thang || x.thang === m.thang) || (res.cac_thang || [])[0];
+      const ng = mm && (mm.giai_doan || []).find(x => x.ma === st);
+      if (!ng || !(ng.muc || []).length) return;
+      const norm = normalize({ cac_thang: [{ thang: m.thang, giai_doan: [ng] }] }).cac_thang[0].giai_doan.find(x => x.ma === st);
+      norm.muc.forEach(x => { x.trang = pages[0]; });
+      const before = JSON.stringify(g.muc.map(x => [x.nhom, x.ten, x.dieu, x.vu, x.bc, x.gach_bo]));
+      g.muc = norm.muc;
+      Object.entries(norm.tieu_de).forEach(([k, v]) => { if (v) g.tieu_de[k] = v; });
+      if (JSON.stringify(g.muc.map(x => [x.nhom, x.ten, x.dieu, x.vu, x.bc, x.gach_bo])) !== before) fixed.push(STAGE_NAME[st]);
+    } catch (e) { /* giữ kết quả cũ */ }
+  }));
+  renderAll();
+  const left = stagesToFix();
+  const sec = Math.round((Date.now() - t0) / 1000);
+  status(`Đã đọc lại (${sec} giây)${fixed.length ? ", có sửa ở: " + fixed.join(", ") : ", AI giữ nguyên cách đọc"}. ${left.length ? "Vẫn còn chỗ lệch – xem các dòng ✖ và dòng tô vàng, đối chiếu với ảnh để sửa tay." : "Các số đã khớp."}`, !!left.length);
+}
+
 /* ---------------- Dữ liệu ---------------- */
 function normalize(j) {
   const months = Array.isArray(j?.cac_thang) ? j.cac_thang : (j?.thang ? [j] : []);
@@ -374,7 +425,7 @@ function normalize(j) {
       g.tieu_de = g.tieu_de || {};
       g.muc = (g.muc || []).map(x => ({ nhom: NHOM[ma][x.nhom] ? x.nhom : "KHAC", stt: x.stt || "", ten: x.ten || "", dieu: String(x.dieu || "").trim(),
         vu: toInt(x.vu), bc: toInt(x.bc), can_cu: x.can_cu || "", hinh_phat: x.hinh_phat || "", chua_nhan_lai: x.chua_nhan_lai ?? (x.nhom === "TRA_DT"),
-        toa_tra: !!x.toa_tra, gach_bo: !!x.gach_bo, ghi_chu: x.ghi_chu || "", nghi_van: x.nghi_van || "" }));
+        toa_tra: !!x.toa_tra, gach_bo: !!x.gach_bo, ghi_chu: x.ghi_chu || "", nghi_van: x.nghi_van || "", trang: x.trang }));
       return g;
     });
     m.chuyen_de = m.chuyen_de || [];
@@ -505,6 +556,7 @@ function renderAll() {
   const m = M();
   $("#monthLabel").textContent = "Tháng " + (m.thang || "?");
   $("#warnings").innerHTML = m.nghi_van_chung.length ? `<div class="chk-bad"><b>AI lưu ý:</b><br>${m.nghi_van_chung.map(esc).join("<br>")}</div>` : "";
+  checks(m, compute(m));   // đánh dấu trước các dòng nghi đọc sai để tô vàng
   $("#stages").innerHTML = m.giai_doan.map((g, gi) => stageHtml(g, gi)).join("") + chuyenDeHtml(m);
   bindEditors();
   recalc();
@@ -583,34 +635,54 @@ function recalc() {
     const x = r[k];
     $("#sum-" + k).textContent = `Tính được: TS ${fmt(x.ts.v, x.ts.b)} · ${k === "XX" ? "Đã XX " + fmt(x.xx.v, x.xx.b) : "GQ " + fmt(x.gq.v, x.gq.b)} · H/c ${fmt(x.hc.v, x.hc.b)}`;
   });
-  $("#checks").innerHTML = checks(m, r).map(c => `<div class="${c.ok ? "chk-ok" : "chk-bad"}">${c.ok ? "✔" : "✖"} ${c.msg}</div>`).join("");
+  const cs = checks(m, r);
+  $("#checks").innerHTML = cs.map(c => `<div class="${c.ok === "warn" ? "chk-warn" : c.ok ? "chk-ok" : "chk-bad"}">${c.ok === "warn" ? "⚠" : c.ok ? "✔" : "✖"} ${c.msg}</div>`).join("")
+    + (images.length && cs.some(c => c.ok === false && c.st) ? `<div class="row" style="margin-top:8px"><button id="btnRecheck" class="primary">🔍 Nhờ AI đọc lại các phần còn lệch</button><span class="status" id="recheckMsg"></span></div>` : "");
+  const rb = $("#btnRecheck"); if (rb) rb.onclick = () => recheck(false);
   renderBieu();
   $("#transcript").value = transcript(m, r);
 }
 function checks(m, r) {
   const out = [], g = Object.fromEntries(m.giai_doan.map(x => [x.ma, x]));
+  let k = "";
   const cmp = (label, sổ, tinh) => {
     const s = vb(sổ); if (!s) return;
     const ok = s.v === tinh.v && s.b === tinh.b;
-    out.push({ ok, msg: `${label}: sổ ghi <b>${fmt(s.v, s.b)}</b>, tính từ danh sách <b>${fmt(tinh.v, tinh.b)}</b>${ok ? "" : " – cần xem lại"}` });
+    out.push({ ok, st: k, msg: `${label}: sổ ghi <b>${fmt(s.v, s.b)}</b>, tính từ danh sách <b>${fmt(tinh.v, tinh.b)}</b>${ok ? "" : " – cần xem lại"}` });
   };
-  [["DT", "Điều tra"], ["TT", "Truy tố"], ["XX", "Xét xử"]].forEach(([k, name]) => {
+  [["DT", "Điều tra"], ["TT", "Truy tố"], ["XX", "Xét xử"]].forEach(([kk, name]) => {
+    k = kk;
     const x = r[k], td = g[k].tieu_de;
-    x.notes.forEach(t => out.push({ ok: !/Không đọc được số Cũ/.test(t), msg: `${name}: ${t}${/Cũ/.test(t) ? " – nên nhập đúng số ở ô Cũ" : ""}.` }));
+    x.notes.forEach(t => out.push({ ok: /Không đọc được số Cũ/.test(t) ? "warn" : true, msg: `${name}: ${t}${/Cũ/.test(t) ? " – nên nhập đúng số ở ô Cũ" : ""}.` }));
     if (!vb(td.cu) && !vb(td.ts)) out.push({ ok: false, msg: `${name}: chưa có số "Cũ" và "TS" – nhập ở ô Cũ để tính tổng thụ lý.` });
     // danh sách Mới so với số Mới sổ ghi
     const moiSo = vb(td.moi);
     if (moiSo && x.L.some(isIn("M", "M_BC"))) {
       const lst = sum(x.L, isIn("M", "M_BC"));
-      if (lst.v !== moiSo.v || lst.b !== moiSo.b) out.push({ ok: false, msg: `${name} – danh sách Mới cộng được <b>${fmt(lst.v, lst.b)}</b>, sổ ghi Mới <b>${fmt(moiSo.v, moiSo.b)}</b> – có thể AI chép trùng/thiếu một dòng, hoặc dòng bị gạch chưa đánh dấu "Gạch".` });
+      if (lst.v !== moiSo.v || lst.b !== moiSo.b) out.push({ ok: false, st: k, msg: `${name} – danh sách Mới cộng được <b>${fmt(lst.v, lst.b)}</b>, sổ ghi Mới <b>${fmt(moiSo.v, moiSo.b)}</b> – có thể AI chép trùng/thiếu một dòng, hoặc dòng bị gạch chưa đánh dấu "Gạch".` });
     }
     if (!x.cuSuyRa) cmp(`${name} – TS`, td.ts, x.ts);
     if (k !== "XX") cmp(`${name} – gq (theo cách tính phần mềm)`, td.gq, x.gq);
     cmp(`${name} – H/c`, td.hc, x.hc);
     if (x.hcList.v || x.hcList.b) {
       const ok = x.hcList.v === x.hc.v && x.hcList.b === x.hc.b;
-      out.push({ ok, msg: `${name} – danh sách H/c cộng được <b>${fmt(x.hcList.v, x.hcList.b)}</b> so với TS − giải quyết − TĐC = <b>${fmt(x.hc.v, x.hc.b)}</b>` });
+      out.push({ ok, st: k, msg: `${name} – danh sách H/c cộng được <b>${fmt(x.hcList.v, x.hcList.b)}</b> so với TS − giải quyết − TĐC = <b>${fmt(x.hc.v, x.hc.b)}</b>` });
     }
+  });
+  // cùng một vụ xuất hiện ở hai danh sách nối tiếp nhau mà số bị can khác nhau → nhiều khả năng đọc sai chữ số
+  const key = x => (x.ten || "").trim().toLowerCase() + "|" + (x.dieu || "").trim();
+  const pairs = [
+    [r.DT.L.filter(isIn("KTDT", "KTDT_L")), "Điều tra – đề nghị truy tố", r.TT.L.filter(isIn("M", "HL")), "Truy tố – mới", "TT"],
+    [r.TT.L.filter(isIn("TT", "TT_L", "TT_TC")), "Truy tố – đã truy tố", r.XX.L.filter(isIn("M", "TC", "DTBS")), "Xét xử – mới", "XX"],
+  ];
+  pairs.forEach(([A, an, B, bn, st]) => {
+    A.forEach(a => {
+      const same = B.filter(b => key(b) === key(a));
+      if (same.length === 1 && same[0].bc !== a.bc) {
+        out.push({ ok: false, st, msg: `Vụ <b>${esc(a.ten)} ${esc(a.dieu)}</b>: ${an} ghi <b>${fmt(a.vu, a.bc)}</b> nhưng ${bn} ghi <b>${fmt(same[0].vu, same[0].bc)}</b> – một trong hai bị đọc sai (hay gặp: số 7 viết như chữ J bị đọc thành 2 hoặc 1). Xem ảnh và sửa.` });
+        a.nghi_van = a.nghi_van || "Lệch số bị can với danh sách giai đoạn sau"; same[0].nghi_van = same[0].nghi_van || "Lệch số bị can với danh sách giai đoạn trước";
+      }
+    });
   });
   // cảnh báo theo quy ước
   if (r.DT.cdi.v || r.DT.tdc.v) out.push({ ok: true, msg: `Điều tra: chuyển đi ${fmt(r.DT.cdi.v, r.DT.cdi.b)} và TĐC ${fmt(r.DT.tdc.v, r.DT.tdc.b)} đã được tách khỏi gq (dòng 75/76, 134/141).` });
@@ -802,7 +874,7 @@ function transcript(m, r) {
   if (m.chuyen_de.length) m.chuyen_de.forEach(c => L.push(`- [${c.loai}] ${c.noi_dung}`)); else L.push("- (không có)");
   L.push("");
   L.push("5. KIỂM TRA KHỚP SỐ");
-  checks(m, r).forEach(c => L.push(`- ${c.ok ? "OK" : "XEM LẠI"}: ${c.msg.replace(/<[^>]+>/g, "")}`));
+  checks(m, r).forEach(c => L.push(`- ${c.ok === "warn" ? "LƯU Ý" : c.ok ? "OK" : "XEM LẠI"}: ${c.msg.replace(/<[^>]+>/g, "")}`));
   L.push("");
   L.push("6. QUY ĐỔI DÒNG BIỂU (vụ/bị can)");
   L.push("Biểu 02:");

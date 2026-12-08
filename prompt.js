@@ -12,6 +12,11 @@ Bạn nhận ảnh chụp các trang "Sổ số liệu tháng" viết tay của 
 - Dấu ✓, khoanh tròn, chấm, gạch chân là dấu đối chiếu của KSV: BỎ QUA. Dòng bị GẠCH NGANG xóa: vẫn chép nhưng đặt "gach_bo": true.
 - Số bị sửa (gạch số cũ viết số mới): lấy số mới, ghi số cũ vào "nghi_van".
 
+## Chữ viết tay của sổ – đọc kỹ chữ số
+- Số 7 thường viết như chữ "J" hoặc "ꓶ" (có nét ngang trên, đuôi cong xuống) – KHÔNG phải 2 hay 1. Số 1 viết như chữ "l" hoặc "Λ". Số 4 có thể hở đầu. Số 0 trong "1/0" là vụ chưa xác định bị can.
+- Tự kiểm tra trước khi trả lời: cộng các dòng của từng mục (Mới, gq, H/c…) phải bằng số tiêu đề sổ ghi. Nếu lệch, nhìn lại các chữ số 7/2/1/4/9 của từng dòng; nếu vẫn lệch thì giữ cách đọc tốt nhất và ghi một dòng NV nêu mục bị lệch.
+- Một vụ thường xuất hiện ở nhiều danh sách (đề nghị truy tố ở Điều tra = Mới ở Truy tố; truy tố = Mới ở Xét xử) với CÙNG số bị can – dùng điều này để đọc cho đúng.
+
 ## Phân nhóm (trường "nhom") – BẮT BUỘC chọn đúng theo giai đoạn
 Giai đoạn ĐIỀU TRA ("DT"):
 - M: vụ mới khởi tố (mục Ms/Mới).
