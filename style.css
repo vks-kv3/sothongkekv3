@@ -76,3 +76,5 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:10px 16px 2
 .spin{display:inline-block;width:14px;height:14px;border:2px solid #ccc;border-top-color:var(--red);border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}
 @keyframes s{to{transform:rotate(360deg)}}
 @media (max-width:700px){h1{font-size:18px}.card{padding:14px}}
+.thumbs .pg{position:absolute;left:4px;bottom:4px;background:#000a;color:#fff;font-size:11px;border-radius:4px;padding:0 5px}
+.thumbs img{height:90px}

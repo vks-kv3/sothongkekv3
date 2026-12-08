@@ -28,11 +28,17 @@
 <section id="tab-lam" class="tab on">
   <div class="step card">
     <h2><span class="num">1</span> Tải ảnh sổ</h2>
-    <p class="hint">Chọn ảnh các trang sổ của <b>một tháng</b> (nhiều trang chọn cùng lúc). Ảnh được thu nhỏ ngay trên máy trước khi gửi.</p>
+    <p class="hint">Gửi bao nhiêu ảnh cũng được, một hoặc nhiều tháng: chọn nhiều ảnh cùng lúc, cả thư mục, file <b>.zip</b>, dán ảnh bằng <b>Ctrl+V</b>, hoặc chụp liên tiếp trên điện thoại. Ảnh được xếp theo tên file (thứ tự trang) và thu nhỏ ngay trên máy trước khi gửi; mỗi tháng tự tách riêng.</p>
     <label class="drop" id="drop">
-      <input type="file" id="file" accept="image/*" multiple>
-      <span>Kéo thả ảnh vào đây hoặc <u>bấm để chọn</u></span>
+      <input type="file" id="file" accept="image/*,.zip,application/zip,.rar" multiple>
+      <span>Kéo thả ảnh, thư mục hoặc file .zip vào đây, hoặc <u>bấm để chọn nhiều ảnh</u></span>
     </label>
+    <div class="row" style="margin-top:8px">
+      <label class="ghost file-btn">📁 Chọn cả thư mục<input type="file" id="fileDir" webkitdirectory directory multiple hidden></label>
+      <label class="ghost file-btn">📷 Chụp ảnh (điện thoại)<input type="file" id="fileCam" accept="image/*" capture="environment" hidden></label>
+      <button id="btnClear" class="ghost" hidden>Xóa tất cả ảnh</button>
+      <span id="imgCount" class="status"></span>
+    </div>
     <div id="thumbs" class="thumbs"></div>
     <div class="row">
       <button id="btnRead" class="primary" disabled>Đọc sổ bằng AI</button>
@@ -112,6 +118,7 @@
 
 <footer>VKSND khu vực 3 – Quảng Trị · Công cụ hỗ trợ, số liệu phải được Kiểm sát viên đối chiếu trước khi nhập phần mềm thống kê.</footer>
 
+<script src="jszip.min.js"></script>
 <script src="prompt.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>

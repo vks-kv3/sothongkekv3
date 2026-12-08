@@ -63,18 +63,79 @@ $("#btnModels").onclick = async () => {
 const drop = $("#drop");
 ["dragover", "dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", e => addFiles([...e.dataTransfer.files]));
+drop.addEventListener("drop", async e => addFiles(await droppedFiles(e.dataTransfer)));
 $("#file").onchange = e => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
+$("#fileDir").onchange = e => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
+$("#fileCam").onchange = e => {
+  const fs = [...e.target.files].map((f, i) => new File([f], `Chup ${String(images.length + 1 + i).padStart(3, "0")}.jpg`, { type: f.type }));
+  e.target.value = ""; addFiles(fs);
+};
+$("#btnClear").onclick = () => { images = []; renderThumbs(); updateReadBtn(); status(""); };
+// Dán ảnh bằng Ctrl+V (ảnh chụp màn hình, ảnh copy từ Zalo…)
+document.addEventListener("paste", e => {
+  if (/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+  const fs = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith("image/"))
+    .map((f, i) => new File([f], `Dan ${String(images.length + 1 + i).padStart(3, "0")}.${f.type.split("/")[1] || "png"}`, { type: f.type }));
+  if (fs.length) { e.preventDefault(); addFiles(fs); }
+});
+// Lấy file khi kéo thả, kể cả kéo thả cả thư mục
+async function droppedFiles(dt) {
+  const entries = [...(dt.items || [])].map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dt.files];
+  const out = [];
+  const walk = async (entry, path) => {
+    if (entry.isFile) {
+      out.push(await new Promise((res, rej) => entry.file(f => res(new File([f], path + f.name, { type: f.type })), rej)));
+      return;
+    }
+    const reader = entry.createReader();
+    let batch;
+    do {
+      batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      for (const en of batch) await walk(en, path + entry.name + "/");
+    } while (batch.length);
+  };
+  for (const en of entries) await walk(en, "");
+  return out;
+}
+const fname = f => f.webkitRelativePath || f.name;
+const natural = (a, b) => fname(a).localeCompare(fname(b), "vi", { numeric: true, sensitivity: "base" });
+const isImg = f => f.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name);
+// Mở file .zip lấy ảnh bên trong
+async function unzip(f) {
+  if (!window.JSZip) throw new Error("thiếu thư viện giải nén");
+  const zip = await JSZip.loadAsync(f);
+  const ents = Object.values(zip.files).filter(z => !z.dir && /\.(jpe?g|png|webp|gif|bmp)$/i.test(z.name) && !/__MACOSX\//.test(z.name));
+  const out = [];
+  for (const z of ents) {
+    const blob = await z.async("blob");
+    const ext = z.name.split(".").pop().toLowerCase();
+    out.push(new File([blob], z.name, { type: "image/" + (ext === "jpg" ? "jpeg" : ext) }));
+  }
+  return out;
+}
 
 async function addFiles(files) {
   $("#btnRead").disabled = true;
-  status(`<span class="spin"></span> Đang chuẩn bị ${files.length} ảnh…`);
+  const list = [], notes = [];
   for (const f of files) {
-    if (!f.type.startsWith("image/")) continue;
-    try { images.push(await shrink(f)); }
-    catch (e) { status(`Không đọc được ảnh ${f.name} (ảnh HEIC hãy chuyển sang JPG).`, true); }
+    if (/\.zip$/i.test(f.name) || /zip/.test(f.type)) {
+      status(`<span class="spin"></span> Đang giải nén ${esc(f.name)}…`);
+      try { const got = await unzip(f); list.push(...got); notes.push(`${esc(f.name)}: ${got.length} ảnh`); }
+      catch (e) { notes.push(`Không mở được ${esc(f.name)}`); }
+    } else if (/\.rar$/i.test(f.name)) {
+      notes.push(`Không mở được file .rar (${esc(f.name)}) trên trình duyệt – hãy nén lại thành .zip hoặc chọn cả thư mục ảnh`);
+    } else if (isImg(f)) list.push(f);
   }
-  renderThumbs(); updateReadBtn(); status(`Đã có ${images.length} ảnh.`);
+  list.sort(natural);
+  let i = 0;
+  for (const f of list) {
+    status(`<span class="spin"></span> Đang chuẩn bị ảnh ${++i}/${list.length}…`);
+    try { images.push(await shrink(f)); }
+    catch (e) { notes.push(`Không đọc được ảnh ${esc(f.name)} (ảnh HEIC hãy chuyển sang JPG)`); }
+  }
+  renderThumbs(); updateReadBtn();
+  status([`Đã có ${images.length} ảnh.`, ...notes].join(" · "), notes.some(x => /Không/.test(x)));
 }
 function shrink(file, max = 1600) {
   return new Promise((res, rej) => {
@@ -91,15 +152,17 @@ function shrink(file, max = 1600) {
       c2.getContext("2d").drawImage(img, 0, 0, c2.width, c2.height);
       const ctx = c2.toDataURL("image/jpeg", 0.6).split(",")[1];
       URL.revokeObjectURL(img.src);
-      res({ name: file.name, dataUrl, b64: dataUrl.split(",")[1], ctx });
+      res({ name: file.webkitRelativePath || file.name, dataUrl, b64: dataUrl.split(",")[1], ctx });
     };
     img.onerror = rej;
     img.src = URL.createObjectURL(file);
   });
 }
 function renderThumbs() {
+  $("#btnClear").hidden = !images.length;
+  $("#imgCount").textContent = images.length ? `${images.length} ảnh – thứ tự trang theo số trên ảnh` : "";
   $("#thumbs").innerHTML = images.map((im, i) =>
-    `<figure><img src="${im.dataUrl}" alt="${esc(im.name)}" title="${esc(im.name)}"><button data-i="${i}" title="Bỏ ảnh">×</button></figure>`).join("");
+    `<figure><img src="${im.dataUrl}" alt="${esc(im.name)}" title="${i + 1}. ${esc(im.name)}"><span class="pg">${i + 1}</span><button data-i="${i}" title="Bỏ ảnh">×</button></figure>`).join("");
   $$("#thumbs button").forEach(b => b.onclick = () => { images.splice(+b.dataset.i, 1); renderThumbs(); updateReadBtn(); });
 }
 function updateReadBtn() {
@@ -131,7 +194,7 @@ $("#btnRead").onclick = async () => {
       return parts;
     };
     const runOne = async (m, i) => { const r = await gemini(m, pageParts(i)); done++; tick(); return r; };
-    const runAll = m => pool(images.map((_, i) => () => runOne(m, i)), 4);
+    const runAll = m => pool(images.map((_, i) => () => runOne(m, i)), n > 12 ? 3 : 4);
     let results;
     try { results = await runAll(model); }
     catch (e) {
@@ -209,7 +272,19 @@ async function gemini(model, parts) {
     }
   }
 }
-async function geminiCall(model, parts, { schema, think }) {
+async function geminiCall(model, parts, opts) {
+  const waits = [3, 8, 20, 40];
+  for (let k = 0; ; k++) {
+    try { return await geminiOnce(model, parts, opts); }
+    catch (e) {
+      if (k < waits.length && (e.status === 429 || e.status >= 500 || /quota|rate|overloaded|unavailable|RESOURCE_EXHAUSTED/i.test(e.message)) && !/per day|daily/i.test(e.message)) {
+        await new Promise(r => setTimeout(r, waits[k] * 1000)); continue;
+      }
+      throw e;
+    }
+  }
+}
+async function geminiOnce(model, parts, { schema, think }) {
   const gc = { temperature: 0.1, responseMimeType: "application/json" };
   if (schema) gc.responseSchema = window.RESPONSE_SCHEMA;
   if (think) gc.thinkingConfig = /gemini-2\./.test(model) ? { thinkingBudget: 512 } : { thinkingLevel: "low" };
@@ -218,7 +293,7 @@ async function geminiCall(model, parts, { schema, think }) {
     method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey() }, body: JSON.stringify(body)
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error?.message || `HTTP ${r.status}`);
+  if (!r.ok) { const err = new Error(j.error?.message || `HTTP ${r.status}`); err.status = r.status; throw err; }
   const text = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
   if (!text) throw new Error("AI không trả về nội dung (" + (j.candidates?.[0]?.finishReason || "không rõ") + ").");
   return JSON.parse(text.replace(/^```(json)?|```$/g, "").trim());

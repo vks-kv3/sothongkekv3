@@ -26,3 +26,4 @@ Công cụ web hỗ trợ chuyển ảnh **sổ số liệu tháng** viết tay 
 - `app.js`: xử lý, tính toán, quy đổi dòng biểu
 - `prompt.js`: hướng dẫn cho AI và schema JSON
 - `demo.js`: dữ liệu mẫu tháng 11/2026
+- `jszip.min.js`: thư viện JSZip 3.10.1 (MIT) để mở file .zip ảnh
