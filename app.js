@@ -31,10 +31,13 @@ $$(".subtabs button").forEach(b => b.onclick = () => {
 
 /* ---------------- Cài đặt ---------------- */
 const LS = { key: "stk_kv3_key", model: "stk_kv3_model" };
+const DEFAULT_MODEL = "gemini-3.8-flash";
 function loadSettings() {
   try {
     $("#apiKey").value = localStorage.getItem(LS.key) || "";
-    $("#model").value = localStorage.getItem(LS.model) || "gemini-2.5-pro";
+    let mdl = localStorage.getItem(LS.model) || DEFAULT_MODEL;
+    if (/^gemini-(1|2)\./.test(mdl)) mdl = DEFAULT_MODEL;   // mẫu cũ đã ngừng
+    $("#model").value = mdl;
   } catch (e) {}
 }
 $("#btnSave").onclick = () => {
@@ -48,6 +51,13 @@ $("#btnSave").onclick = () => {
 };
 $("#btnForget").onclick = () => { try { localStorage.removeItem(LS.key); } catch (e) {} $("#apiKey").value = ""; $("#saveMsg").textContent = "Đã xóa khóa."; updateReadBtn(); };
 const apiKey = () => $("#apiKey").value.trim();
+$("#btnModels").onclick = async () => {
+  if (!apiKey()) { $("#saveMsg").textContent = "Nhập API key trước."; return; }
+  $("#saveMsg").textContent = "Đang hỏi Google…";
+  const best = await pickModel();
+  if (best) { $("#model").value = best; $("#saveMsg").textContent = "Đã chọn mẫu mới nhất: " + best + " (bấm Lưu để ghi nhớ)."; }
+  else $("#saveMsg").textContent = "Không lấy được danh sách – kiểm tra lại API key.";
+};
 
 /* ---------------- Ảnh ---------------- */
 const drop = $("#drop");
@@ -94,17 +104,29 @@ function status(msg, bad) { $("#status").innerHTML = msg; $("#status").style.col
 /* ---------------- Gọi Gemini ---------------- */
 $("#btnRead").onclick = async () => {
   if (!apiKey()) { status("Chưa có API key – vào tab <b>Cài đặt</b> để nhập.", true); $$(".tabs button")[2].click(); return; }
-  const model = ($("#model").value || "gemini-2.5-pro").trim();
+  let model = ($("#model").value || DEFAULT_MODEL).trim();
   $("#btnRead").disabled = true;
   status(`<span class="spin"></span> Đang đọc ${images.length} ảnh bằng ${esc(model)}… (thường 30–90 giây)`);
   try {
     const parts = [{ text: `Đây là ${images.length} ảnh trang sổ số liệu thống kê. Hãy chép lại theo quy ước và schema.` }];
     images.forEach((im, i) => { parts.push({ text: `Ảnh ${i + 1}: ${im.name}` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: im.b64 } }); });
+    const run = async m => {
+      try { return await gemini(m, parts, true); }
+      catch (e) {
+        if (/schema|responseSchema/i.test(e.message)) return await gemini(m, parts, false);
+        throw e;
+      }
+    };
     let json;
-    try { json = await gemini(model, parts, true); }
+    try { json = await run(model); }
     catch (e) {
-      if (/schema|responseSchema|INVALID_ARGUMENT/i.test(e.message)) json = await gemini(model, parts, false);
-      else throw e;
+      if (!/no longer available|not found|not supported|deprecated|is not available|unknown model/i.test(e.message)) throw e;
+      const alt = await pickModel();
+      if (!alt || alt === model) throw e;
+      status(`<span class="spin"></span> Mẫu ${esc(model)} không còn dùng được, chuyển sang ${esc(alt)}…`);
+      model = alt; $("#model").value = alt;
+      try { localStorage.setItem(LS.model, alt); } catch (_) {}
+      json = await run(model);
     }
     setData(normalize(json));
     status("Đã đọc xong. Hãy soát lại từng dòng ở bước 2.");
@@ -112,6 +134,25 @@ $("#btnRead").onclick = async () => {
     status("Lỗi: " + esc(e.message), true);
   } finally { updateReadBtn(); }
 };
+// Lấy danh sách mẫu khóa API được dùng, chọn mẫu Flash (hoặc Pro) ổn định mới nhất
+async function pickModel() {
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": apiKey() } });
+    const j = await r.json();
+    const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => m.name.replace(/^models\//, ""))
+      .filter(n => /^gemini-\d+(\.\d+)?-(flash|pro)$/.test(n));
+    const ver = n => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)[1]);
+    ok.sort((a, b) => ver(b) - ver(a) || (a.includes("flash") ? -1 : 1));
+    fillModelList(ok);
+    return ok[0] || null;
+  } catch (e) { return null; }
+}
+function fillModelList(names) {
+  if (!names.length) return;
+  $("#models").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
+}
+
 async function gemini(model, parts, withSchema) {
   const body = {
     systemInstruction: { parts: [{ text: window.SYSTEM_PROMPT }] },
