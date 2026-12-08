@@ -545,6 +545,7 @@ function normalize(j) {
       fixTdcToDc(g);
       return g;
     });
+    try { repairMonth(m); } catch (e) { console.warn(e); }
     m.chuyen_de = m.chuyen_de || [];
     m.nghi_van_chung = m.nghi_van_chung || [];
   });
@@ -622,7 +623,7 @@ function saveHc(m) {
 }
 // Điều luật gặp trong thống kê của đơn vị (Biểu 10 năm 2026). Đọc ra điều lạ mà đổi chữ số hay nhầm thì ra điều quen → sửa.
 const DIEU_QUEN = new Set("128 134 138 145 146 168 170 171 173 174 175 178 180 190 191 201 215 226 227 232 249 250 251 255 260 304 318 319 321 322 348".split(" "));
-const DIEU_ALT = { "2": ["7"], "8": ["7"], "1": ["7", "2"], "3": ["7"], "9": ["4"], "4": ["9"], "7": ["2", "1"] };
+const DIEU_ALT = { "2": ["7"], "8": ["7"], "1": ["7", "2"], "3": ["7"], "9": ["4"], "4": ["9", "7"], "0": ["7"], "7": ["2", "1"] };
 function repairDieu(g) {
   g.muc.forEach(x => {
     const d = String(x.dieu || "").replace(/\D/g, ""); if (!d || DIEU_QUEN.has(d)) return;
@@ -953,7 +954,9 @@ function checks(m, r) {
     { const cuSo = vb(td.cu), tsSo = vb(td.ts);
       if (cuSo && tsSo && !x.cuSuyRa) {
         const need = { v: tsSo.v - x.inc.v + x.dec.v, b: tsSo.b - x.inc.b + x.dec.b };
-        if ((need.v !== cuSo.v || need.b !== cuSo.b) && need.v >= 0 && need.b >= 0)
+        const gopTs = [x.cdi, x.traChua].filter(p => p && (p.v || p.b)).reduce((a, p) => ({ v: a.v + p.v, b: a.b + p.b }), { v: 0, b: 0 });
+        const needGop = { v: need.v - gopTs.v, b: need.b - gopTs.b };
+        if ((need.v !== cuSo.v || need.b !== cuSo.b) && !(needGop.v === cuSo.v && needGop.b === cuSo.b) && need.v >= 0 && need.b >= 0)
           { const pv = prevHc(m, k), pvOk = pv && pv.v === cuSo.v && pv.b === cuSo.b;
           out.push({ ok: false, st: k, msg: `${name}: Cũ <b>${fmt(cuSo.v, cuSo.b)}</b> (theo sổ${pvOk ? ", khớp H/c tháng trước" : pv ? `; H/c tháng trước ${fmt(pv.v, pv.b)}` : ""}) + các mục tăng − giảm đọc được = <b>${fmt(cuSo.v + x.inc.v - x.dec.v, cuSo.b + x.inc.b - x.dec.b)}</b>, nhưng TS sổ ghi <b>${fmt(tsSo.v, tsSo.b)}</b> – lệch ${fmt(tsSo.v - cuSo.v - x.inc.v + x.dec.v, tsSo.b - cuSo.b - x.inc.b + x.dec.b)}. ${pvOk ? "Cũ đã đúng, lỗi nằm ở danh sách Mới/phục hồi/tách… – xem dòng nào thừa hoặc thiếu." : "Kiểm tra số Cũ trên ảnh (7 hay bị đọc thành 2/1) – nên đối chiếu H/c tháng trước trên phần mềm thống kê – rồi đến danh sách Mới."}` }); }
       } }
@@ -972,11 +975,17 @@ function checks(m, r) {
       if (gop && (lst.v !== moiSo.v || lst.b !== moiSo.b)) out.push({ ok: "warn", st: k, msg: `${name}: số Mới sổ ghi <b>${fmt(moiSo.v, moiSo.b)}</b> đã gộp cả ${gop.map(c => CODE[c]).join(", ")}; phần mềm tách riêng nên Mới đúng là <b>${fmt(lst.v, lst.b)}</b> – không phải lỗi đọc.` });
       else if (lst.v !== moiSo.v || lst.b !== moiSo.b) out.push({ ok: false, st: k, msg: `${name} – danh sách Mới cộng được <b>${fmt(lst.v, lst.b)}</b>, sổ ghi Mới <b>${fmt(moiSo.v, moiSo.b)}</b> – có thể AI chép trùng/thiếu một dòng, hoặc dòng bị gạch chưa đánh dấu "Gạch".` });
     }
-    if (!x.cuSuyRa) cmp(`${name} – TS`, td.ts, x.ts);
+    const soGop = (so, base, parts) => { const sv = vb(so); if (!sv) return null;
+      for (let mask = 1; mask < (1 << parts.length); mask++) { const ps = parts.filter((_, i) => mask & (1 << i)); const t = ps.reduce((a, [, p]) => ({ v: a.v + p.v, b: a.b + p.b }), { ...base });
+        if (t.v === sv.v && t.b === sv.b && !(base.v === sv.v && base.b === sv.b)) return ps.map(([t]) => t); } return null; };
+    const tsParts = [["chuyển đi", x.cdi || { v: 0, b: 0 }], ["trả hồ sơ chưa nhận lại", x.traChua || { v: 0, b: 0 }]].filter(([, p]) => p.v || p.b);
+    const tsGop = soGop(td.ts, x.ts, tsParts);
+    if (tsGop) out.push({ ok: "warn", st: k, msg: `${name} – TS: sổ ghi <b>${td.ts}</b> là chưa trừ ${tsGop.join(", ")}; phần mềm trừ riêng nên TS đúng là <b>${fmt(x.ts.v, x.ts.b)}</b> – không phải lỗi đọc.` });
+    else if (!x.cuSuyRa) cmp(`${name} – TS`, td.ts, x.ts);
     if (k !== "XX") {
-      const gs = vb(td.gq), withTdc = { v: x.gq.v + x.tdc.v, b: x.gq.b + x.tdc.b }, withAll = { v: withTdc.v + (x.cdi?.v || 0), b: withTdc.b + (x.cdi?.b || 0) };
-      if (gs && !(gs.v === x.gq.v && gs.b === x.gq.b) && ((gs.v === withTdc.v && gs.b === withTdc.b) || (gs.v === withAll.v && gs.b === withAll.b)))
-        out.push({ ok: "warn", msg: `${name} – gq: sổ ghi <b>${fmt(gs.v, gs.b)}</b> là đã gộp cả TĐC${x.cdi?.v ? "/chuyển đi" : ""}; phần mềm tách riêng nên gq đúng là <b>${fmt(x.gq.v, x.gq.b)}</b> (TĐC ${fmt(x.tdc.v, x.tdc.b)} nhập dòng 134/141) – không phải lỗi đọc.` });
+      const gqGop = soGop(td.gq, x.gq, [["TĐC", x.tdc], ["chuyển đi", x.cdi || { v: 0, b: 0 }], ["trả hồ sơ ĐTBS", x.tra || { v: 0, b: 0 }]].filter(([, p]) => p.v || p.b));
+      if (gqGop)
+        out.push({ ok: "warn", msg: `${name} – gq: sổ ghi <b>${td.gq}</b> là đã gộp cả ${gqGop.join(", ")}; phần mềm tách riêng nên gq đúng là <b>${fmt(x.gq.v, x.gq.b)}</b> – không phải lỗi đọc.` });
       else cmp(`${name} – gq (theo cách tính phần mềm)`, td.gq, x.gq);
     }
     cmp(`${name} – H/c`, td.hc, x.hc);
@@ -991,7 +1000,7 @@ function checks(m, r) {
     [r.DT.L.filter(isIn("KTDT", "KTDT_L")), "Điều tra – đề nghị truy tố", r.TT.L.filter(isIn("M", "HL")), "Truy tố – mới", "TT"],
     [r.TT.L.filter(isIn("TT", "TT_L", "TT_TC")), "Truy tố – đã truy tố", r.XX.L.filter(isIn("M", "TC", "DTBS")), "Xét xử – mới", "XX"],
     [r.DT.L.filter(isIn("M")), "Điều tra – mới", r.DT.L.filter(isIn("HC")), "Điều tra – H/c", "DT"],
-    [r.TT.L.filter(isIn("M", "HL", "DTBS_TA")), "Truy tố – mới", r.TT.L.filter(isIn("HC")), "Truy tố – H/c", "TT"],
+    [r.TT.L.filter(isIn("M", "HL")), "Truy tố – mới", r.TT.L.filter(isIn("HC")), "Truy tố – H/c", "TT"],
     [r.XX.L.filter(isIn("M", "TC", "DTBS")), "Xét xử – mới", r.XX.L.filter(isIn("HC")), "Xét xử – H/c", "XX"],
   ];
   pairs.forEach(([A, an, B, bn, st]) => {
@@ -1011,8 +1020,11 @@ function checks(m, r) {
   ];
   flow.forEach(([A, an, B, bn, st]) => {
     if (!A.length || !B.length) return;
-    const ka = new Set(A.map(key)), kb = new Set(B.map(key));
-    const thieuB = A.filter(a => !kb.has(key(a))), thieuA = B.filter(b => !ka.has(key(b)) && b.nhom !== "TC");
+    const ten = x => deAcc((x.ten || "").trim().toLowerCase());
+    const lev = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j;
+      for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
+    const giong = (a, b) => (a.dieu || "").trim() === (b.dieu || "").trim() && (lev(ten(a), ten(b)) <= 1 || (ten(a)[0] === ten(b)[0] && a.bc === b.bc));
+    const thieuB = A.filter(a => !B.some(b => giong(a, b))), thieuA = B.filter(b => !A.some(a => giong(a, b)) && b.nhom !== "TC");
     if (thieuB.length) out.push({ ok: false, st, msg: `${an} có nhưng ${bn} không có: <b>${names(thieuB)}</b> – sổ (hoặc AI) bỏ sót vụ ở danh sách sau; nếu bỏ sót thì số Mới/H/c của ${bn.split(" –")[0]} trong phần mềm sẽ lệch.` });
     if (thieuA.length) out.push({ ok: "warn", st, msg: `${bn} có nhưng ${an} tháng này không có: <b>${names(thieuA)}</b> – kiểm tra vụ này chuyển sang từ tháng trước hay sổ quên ghi ở phần trước.` });
   });
@@ -1031,7 +1043,7 @@ function checks(m, r) {
   }
   [["DT", "Điều tra", ["KTDT", "KTDT_L"]], ["TT", "Truy tố", ["TT", "TT_L", "TT_TC"]]].forEach(([st, name, main]) => {
     const gs = vb(g[st].tieu_de.gq), R = r[st]; if (!gs) return;
-    const chinh = sum(R.L, isIn(...main)), du = { v: gs.v - chinh.v - R.tdc.v - (R.cdi?.v || 0), b: gs.b - chinh.b - R.tdc.b - (R.cdi?.b || 0) };
+    const chinh = sum(R.L, isIn(...main)), du = { v: gs.v - chinh.v - R.tdc.v - (R.cdi?.v || 0) - (R.tra?.v || 0), b: gs.b - chinh.b - R.tdc.b - (R.cdi?.b || 0) - (R.tra?.b || 0) };
     if (!R.dc.v && (du.v > 0 || du.b > 0)) out.push({ ok: false, st, msg: `${name}: sổ ghi gq ${fmt(gs.v, gs.b)} nhưng danh sách chỉ có ${fmt(chinh.v, chinh.b)}${R.tdc.v ? ` + TĐC ${fmt(R.tdc.v, R.tdc.b)}` : ""} và chưa có dòng đình chỉ – còn thiếu ${fmt(du.v, du.b)}, thường là vụ đình chỉ (ghi "(ĐC)" bên cạnh). Đổi nhóm dòng đó thành ĐC để dòng 100/117 không bị 0/0.` });
   });
   ["DT", "TT", "XX"].forEach(ma => { if (!vb(g[ma].tieu_de.tdc_ck)) { const gy = goiYTdcCk(m, ma); out.push({ ok: false, st: ma, msg: `<b style="color:#b00020">Chưa nhập TĐC cuối kỳ</b> ${STAGES[ma]} (dòng ${TDC_CK[ma][0]}) – bắt buộc${gy ? `, gợi ý ${fmt(gy.v, gy.b)}` : ""}. Nhập ở ô màu đỏ đầu phần ${STAGES[ma]}.` }); } });
@@ -1164,6 +1176,73 @@ function hdChecks(m, r, out) {
   if (!m.hd_xac_nhan) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa kiểm tra hoạt động điều tra</b> (khám nghiệm hiện trường, tử thi, khám xét… – dòng 167–181). Xem mục 5, sửa số rồi đánh dấu "Đã kiểm tra".` });
   const G = m.gia_han, thieu = [["l1", "lần 1"], ["l2", "lần 2"], ["l3", "lần 3"], ["tt", "truy tố"]].filter(([k]) => numOrNull(G[k]) === null).map(([, t]) => t);
   if (thieu.length) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa nhập số vụ gia hạn</b> (${thieu.join(", ")}) – dòng 249–252 và 351. Không có thì nhập 0.${G.goiY?.l1 != null ? ` Sổ có ghi chú gia hạn điều tra ${G.goiY.l1} vụ.` : ""}` });
+}
+
+// ---- Sửa lỗi đọc ở cấp cả tháng (đối chiếu giữa các giai đoạn) – rút từ đối chiếu sổ với Biểu 02 tháng 01, 02/2026 ----
+function repairMonth(m) {
+  const G = Object.fromEntries(m.giai_doan.map(g => [g.ma, g]));
+  const k = x => deAcc((x.ten || "").trim().toLowerCase()) + "|" + (x.dieu || "").trim();
+  const live = g => g.muc.filter(x => !x.gach_bo);
+  const note = (x, t) => { x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + t; };
+  const nn = x => parseInt(String(x.stt).replace(/\D+/g, ""), 10);
+  const D = G.DT, T = G.TT, X = G.XX;
+  // (a) tách vụ: mỗi dòng tách là 1 vụ
+  D.muc.filter(x => x.nhom === "TACH" && !x.vu).forEach(x => { x.vu = 1; note(x, "Tách vụ tính 1 vụ"); });
+  // (b) vụ vừa khởi tố mới vừa "đề nghị truy tố" trong tháng mà Truy tố không nhận → thường là chuyển đi (chuyển tỉnh)
+  const mKey = new Set(live(D).filter(x => x.nhom === "M").map(k)), ttMKey = new Set(live(T).filter(x => ["M", "HL"].includes(x.nhom)).map(k));
+  live(D).filter(x => x.nhom === "KTDT" && mKey.has(k(x)) && ttMKey.size && !ttMKey.has(k(x))).forEach(x => { x.nhom = "CDI"; note(x, "Tự chuyển KTĐT → Chuyển đi: vụ mới khởi tố trong tháng, Truy tố không nhận (sổ thường ghi “Chuyển tỉnh”) – xem lại ảnh"); });
+  live(D).filter(x => x.nhom === "KTDT" && /chuy[eể]n\s*(t[iỉ]nh|đi|di)/i.test(x.ghi_chu || "")).forEach(x => { x.nhom = "CDI"; note(x, "Tự chuyển KTĐT → Chuyển đi theo ghi chú"); });
+  // (d) Truy tố/Xét xử: dòng xếp vào Mới nhưng thực ra là danh sách gq chạy sang cột bên (điền vào chỗ trống số thứ tự của gq)
+  [[T, "TT", D.muc.filter(x => ["KTDT", "KTDT_L"].includes(x.nhom))], [X, "XX", T.muc.filter(x => ["TT", "TT_L", "TT_TC"].includes(x.nhom))]].forEach(([g, code, nguon]) => {
+    const gqSo = vb(g.tieu_de.gq), moiSo = vb(g.tieu_de.moi); if (!gqSo) return;
+    const gqRows = live(g).filter(x => GQ_CODES[g.ma].includes(x.nhom)), gqStt = new Set(gqRows.map(nn));
+    const nguonKey = new Set(nguon.map(k)), seen = new Set();
+    live(g).filter(x => x.nhom === "M").forEach(x => {
+      const s = nn(x), dup = seen.has(s); seen.add(s);
+      const la = (moiSo && s > moiSo.v) || dup || (nguonKey.size && !nguonKey.has(k(x)) && code === "TT");
+      if (la && s && s <= gqSo.v && !gqStt.has(s)) { x.nhom = code; gqStt.add(s); note(x, `Tự chuyển Mới → ${code}: số thứ tự ${s} điền đúng chỗ trống của danh sách gq (${fmt(gqSo.v, gqSo.b)}) chạy sang cột bên`); }
+    });
+    // dòng đã bị chuyển sang H/c ở bước trước nhưng đúng ra là gq
+    live(g).filter(x => x.nhom === "HC" && /T[ựu] chuy[eể]n t[uừ] M/i.test(x.nghi_van || "")).forEach(x => { const s = nn(x); if (s && s <= gqSo.v && !gqStt.has(s)) { x.nhom = code; gqStt.add(s); note(x, `→ ${code} (điền chỗ trống số thứ tự gq)`); } });
+    // dòng "Khác" nối tiếp số thứ tự của Mới → Mới
+    const mStt = new Set(live(g).filter(x => x.nhom === "M").map(nn));
+    live(g).filter(x => x.nhom === "KHAC" && nn(x) && moiSo && nn(x) <= moiSo.v && !mStt.has(nn(x))).forEach(x => { x.nhom = "M"; if (!x.vu) x.vu = 1; if (!x.bc) x.bc = 1; mStt.add(nn(x)); note(x, "Tự chuyển Khác → Mới (nối tiếp số thứ tự danh sách Mới); kiểm tra số bị can"); });
+  });
+  // (f) Tòa trả hồ sơ: phần Truy tố có dòng nhận lại → ĐTBS-TA; Tòa trả đã được VKS nhận lại thì không còn "chưa nhận lại"
+  const traKey = new Set(X.muc.filter(x => x.nhom === "TA_TRA").map(k));
+  T.muc.filter(x => x.nhom === "KHAC" && traKey.has(k(x))).forEach(x => { x.nhom = "DTBS_TA"; note(x, "Tự chuyển Khác → ĐTBS-TA (VKS nhận lại hồ sơ Tòa trả)"); });
+  const nhanLai = new Set(T.muc.filter(x => x.nhom === "DTBS_TA").map(k));
+  X.muc.filter(x => x.nhom === "TA_TRA" && nhanLai.has(k(x))).forEach(x => { x.chua_nhan_lai = false; });
+  T.muc.filter(x => x.nhom === "TRA_DT" && traKey.has(k(x))).forEach(x => { x.toa_tra = true; });
+  // (e) số bị can sai một chữ số: tổng danh sách lệch tiêu đề → tìm đúng một dòng đổi chữ số hay nhầm thì khớp, sửa luôn các dòng cùng vụ ở danh sách khác
+  const fixed = [];
+  const sub = (a, b) => a && b ? { v: a.v - b.v, b: a.b - b.b } : a;
+  const sumC = (g, cs) => live(g).filter(x => cs.includes(x.nhom)).reduce((a, x) => ({ v: a.v + x.vu, b: a.b + x.bc }), { v: 0, b: 0 });
+  m.giai_doan.forEach(g => [["M", "M_BC"], ["HC"], g.ma === "DT" ? ["KTDT", "KTDT_L", "DC"] : g.ma === "TT" ? ["TT", "TT_L", "TT_TC", "DC"] : ["XX", "DC"]].forEach((codes, i) => {
+    let so = vb(i === 0 ? g.tieu_de.moi : i === 1 ? g.tieu_de.hc : g.tieu_de.gq); if (!so) return;
+    if (i === 2) { so = sub(so, sumC(g, ["TDC", "CDI"])); if (g.ma === "TT" || g.ma === "XX") so = sub(so, sumC(g, [g.ma === "TT" ? "TRA_DT" : "TA_TRA"])); }
+    const L = live(g).filter(x => codes.includes(x.nhom)); if (!L.length || L.reduce((a, x) => a + x.vu, 0) !== so.v) return;
+    const delta = so.b - L.reduce((a, x) => a + x.bc, 0); if (!delta) return;
+    let c = L.filter(x => x.bc + delta > 0 && digitAlt(x.bc, x.bc + delta));
+    if (c.length > 1) { const c7 = c.filter(x => /7/.test(String(x.bc + delta)) !== /7/.test(String(x.bc))); if (c7.length === 1) c = c7; }
+    if (c.length === 1) { const x = c[0], old = x.bc; x.bc = old + delta; note(x, `Tự sửa số bị can ${old} → ${x.bc} (tổng danh sách khớp số sổ ghi ${fmt(so.v, so.b)}; 7 viết tay hay bị đọc thành 2/1)`); fixed.push([k(x), old, x.bc]); }
+  }));
+  fixed.forEach(([key, old, nw]) => m.giai_doan.forEach(g => g.muc.filter(x => k(x) === key && x.bc === old).forEach(x => { x.bc = nw; note(x, `Tự sửa số bị can ${old} → ${nw} theo danh sách khác của cùng vụ`); })));
+  // (h) Mới của Truy tố = đề nghị truy tố của Điều tra; Mới của Xét xử = truy tố của Truy tố (cùng tháng).
+  //     Danh sách Mới đọc ra không khớp số sổ ghi mà danh sách nguồn khớp đúng → lấy theo danh sách nguồn.
+  [[T, ["M"], D, ["KTDT", "KTDT_L"]], [X, ["M", "DTBS"], T, ["TT", "TT_L"]]].forEach(([g, codes, src, sc]) => {
+    const so = vb(g.tieu_de.moi), cur = sumC(g, codes.slice(0, 1)), nguon = live(src).filter(x => sc.includes(x.nhom));
+    if (!so || !nguon.length) return;
+    const ns = nguon.reduce((a, x) => ({ v: a.v + x.vu, b: a.b + x.bc }), { v: 0, b: 0 });
+    if ((cur.v === so.v && cur.b === so.b) || ns.v !== so.v || ns.b !== so.b) return;
+    const old = g.muc.filter(x => x.nhom === "M");
+    g.muc = g.muc.filter(x => x.nhom !== "M");
+    const nguonKey = new Set(nguon.map(k));
+    // các vụ "nhận lại sau ĐTBS" đã có thì không thêm lại
+    const daCo = new Set(g.muc.filter(x => x.nhom === "DTBS").map(k));
+    g.muc.unshift(...nguon.filter(x => !daCo.has(k(x))).map((x, i) => ({ ...x, nhom: "M", stt: String(i + 1), can_cu: "", hinh_phat: "", chua_nhan_lai: false, toa_tra: false, gach_bo: false, ghi_chu: "", nghi_van: `Lấy theo danh sách ${src.ma === "DT" ? "đề nghị truy tố (Điều tra)" : "truy tố (Truy tố)"} cùng tháng – danh sách Mới AI đọc (${fmt(cur.v, cur.b)}) không khớp sổ ghi ${fmt(so.v, so.b)}` })));
+    old.filter(x => !nguonKey.has(k(x))).forEach(x => { x.gach_bo = true; x.nhom = "KHAC"; note(x, "Dòng Mới AI đọc không có trong danh sách giai đoạn trước – đã gạch, xem lại ảnh"); g.muc.push(x); });
+  });
 }
 
 /* ---------------- Biểu ---------------- */
