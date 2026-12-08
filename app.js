@@ -695,9 +695,11 @@ function repairDcNote(g) {
 // Sổ của đơn vị chỉ ghi TĐC cho vụ chưa xác định bị can ("Vụ 174: 1/0 (TĐC)"); vụ có tên người, có bị can mà bị xếp TĐC
 // trong khi giai đoạn chưa có dòng đình chỉ nào → gần như chắc là "(Đ/c)" bị đọc thành TĐC → chuyển sang ĐC.
 function fixTdcToDc(g) {
-  if (g.muc.some(x => x.nhom === "DC" && !x.gach_bo)) return;
-  g.muc.filter(x => x.nhom === "TDC" && !x.gach_bo && x.bc > 0 && !/^v[uụ]\b/i.test((x.ten || "").trim()) && !/229/.test(x.can_cu || ""))
-    .forEach(x => { x.nhom = "DC"; x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Tự chuyển TĐC → ĐC: vụ có bị can (${fmt(x.vu, x.bc)}), sổ thường ghi "(Đ/c)" – TĐC ở sổ này chỉ dùng cho vụ chưa xác định bị can. Xem lại ảnh.`; });
+  // Phần mềm T01–T11/2026: dòng 141 (bị can TĐC trong kỳ) luôn bằng 0 – TĐC ở đơn vị chỉ có vụ chưa xác định bị can.
+  // Vụ có bị can mà AI xếp TĐC (kể cả AI tự ghi lý do 229…) gần như chắc là "(Đ/c)" đọc nhầm → chuyển ĐC.
+  if (g.ma !== "DT") return;
+  g.muc.filter(x => x.nhom === "TDC" && !x.gach_bo && x.bc > 0 && !/^v[uụ]\b/i.test((x.ten || "").trim()))
+    .forEach(x => { x.nhom = "DC"; if (normTdc(x.can_cu)) x.can_cu = ""; x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Tự chuyển TĐC → ĐC: vụ có bị can (${fmt(x.vu, x.bc)}), sổ thường ghi "(Đ/c)" – TĐC ở sổ này chỉ dùng cho vụ chưa xác định bị can. Xem lại ảnh.`; });
 }
 const toInt = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
 function vb(s) { const m = String(s || "").match(/(\d+)\s*(?:\/|v)\s*(\d+)/i); return m ? { v: +m[1], b: +m[2] } : null; }
