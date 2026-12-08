@@ -536,6 +536,7 @@ function normalize(j) {
         return x; }).map(x => ({ nhom: x.nhom, stt: x.stt || "", ten: x.ten || "", dieu: String(x.dieu || "").trim(),
         vu: toInt(x.vu), bc: toInt(x.bc), can_cu: x.can_cu || "", hinh_phat: x.hinh_phat || "", chua_nhan_lai: x.chua_nhan_lai ?? (x.nhom === "TRA_DT"),
         toa_tra: !!x.toa_tra, gach_bo: !!x.gach_bo, ghi_chu: x.ghi_chu || "", nghi_van: x.nghi_van || "", trang: x.trang }));
+      dropSubtotals(g);
       repairColumns(g);
       repairDieu(g);
       repairGqAsMoi(g);
@@ -552,6 +553,24 @@ function normalize(j) {
   });
   return { cac_thang: months };
 }
+// AI hay chép cả dòng số tổng của mục ("+ KTĐT: 4/6", "+ TĐC: 2/0") thành một dòng không tên → bỏ nếu các dòng có tên cùng nhóm cộng đúng bằng nó.
+// AI cũng hay coi dấu khoanh/gạch đánh dấu của KSV là "gạch bỏ" cho cả danh sách → nếu cả nhóm đều bị gạch mà số dòng đúng bằng số sổ ghi thì bỏ gạch.
+function dropSubtotals(g) {
+  const named = x => (x.ten || "").trim() || (x.dieu || "").trim();
+  [...new Set(g.muc.map(x => x.nhom))].forEach(code => {
+    const rows = g.muc.filter(x => x.nhom === code && !x.gach_bo), sub = rows.filter(x => !named(x) && !String(x.stt || "").trim() && x.nhom !== "M_BC"), ten = rows.filter(x => !sub.includes(x));
+    if (!sub.length || !ten.length) return;
+    const t = ten.reduce((a, x) => ({ v: a.v + x.vu, b: a.b + x.bc }), { v: 0, b: 0 });
+    sub.forEach(x => { if (x.vu === t.v && (x.bc === t.b || x.vu === ten.length)) { x.gach_bo = true; x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Dòng số tổng của mục (${fmt(x.vu, x.bc)}) – không tính, đã có danh sách chi tiết`; } });
+  });
+  const so = { M: vb(g.tieu_de.moi), HC: vb(g.tieu_de.hc) }, gqSo = vb(g.tieu_de.gq);
+  const groups = [["M"], ["HC"], GQ_CODES[g.ma]];
+  groups.forEach(codes => {
+    const rows = g.muc.filter(x => codes.includes(x.nhom)); if (rows.length < 3 || rows.some(x => !x.gach_bo)) return;
+    const head = codes[0] === "M" ? so.M : codes[0] === "HC" ? so.HC : gqSo;
+    if (head && Math.abs(rows.length - head.v) <= 1) rows.forEach(x => { x.gach_bo = false; x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + "AI đánh dấu gạch cả danh sách (thường là dấu khoanh/tích của KSV) – đã bỏ gạch, xem lại ảnh"; });
+  });
+}
 // Trang sổ chia 2 cột: danh sách H/c bắt đầu ở cột trái rồi chạy tiếp sang cột phải (số thứ tự nối tiếp),
 // AI hay gán phần cột phải vào mục gq/Mới nằm phía trên. Dòng có số thứ tự vượt số vụ sổ ghi ở tiêu đề
 // mục đó và chưa có trong danh sách H/c → trả về H/c.
@@ -559,7 +578,7 @@ const GQ_CODES = { DT: ["KTDT", "KTDT_L", "DC", "TDC", "CDI"], TT: ["TT", "TT_L"
 function repairColumns(g) {
   const hc = g.muc.filter(x => x.nhom === "HC"), hcSo = vb(g.tieu_de.hc);
   if (!hc.length && !hcSo) return;
-  const n = x => parseInt(String(x.stt).replace(/\D+/g, ""), 10);
+  const n = x => parseInt((String(x.stt).match(/\d+/) || [""])[0], 10);
   const hcStt = new Set(hc.map(n).filter(v => !isNaN(v)));
   [[GQ_CODES[g.ma], vb(g.tieu_de.gq)], [["M", "HL"], vb(g.tieu_de.moi)]].forEach(([codes, so]) => {
     if (!so) return;
@@ -574,7 +593,7 @@ function repairColumns(g) {
 // a và b chỉ khác nhau ở các chữ số hay nhầm khi viết tay (7 ↔ 2, 7 ↔ 1, 4 ↔ 9)
 function digitAlt(a, b) {
   const x = String(a), y = String(b); if (x === y) return true; if (x.length !== y.length) return false;
-  const ok = new Set(["72", "27", "71", "17", "49", "94", "14", "41"]);
+  const ok = new Set(["72", "27", "71", "17", "49", "94", "14", "41", "78", "87"]);
   return [...x].every((c, i) => c === y[i] || ok.has(c + y[i]));
 }
 // H/c cuối tháng trước của một giai đoạn = Cũ tháng này
@@ -725,7 +744,7 @@ function compute(m) {
       const pv = prevHc(m, ma); if (pv) cands.unshift(pv);
       // sửa riêng từng số (vụ, bị can): chỉ đổi khi số đọc được khác và chỉ lệch ở chữ số hay nhầm
       let fixed = null;
-      for (const c of cands) {
+      if (!cands.some(c => c.v === cu.v && c.b === cu.b)) for (const c of cands) {
         const v = c.v !== cu.v && c.v >= 0 && digitAlt(cu.v, c.v) ? c.v : cu.v, b = c.b !== cu.b && c.b >= 0 && digitAlt(cu.b, c.b) ? c.b : cu.b;
         if (v !== cu.v || b !== cu.b) { fixed = { v, b }; break; }
       }
@@ -1020,6 +1039,7 @@ function checks(m, r) {
     [r.TT.L.filter(isIn("TT", "TT_L", "TT_TC")), "Truy tố đã truy tố", r.XX.L.filter(isIn("M", "TC", "DTBS")), "Xét xử – mới/nhận lại", "XX", [r.XX.moiSo]],
   ];
   flow.forEach(([A, an, B, bn, st]) => {
+    A = A.filter(x => (x.ten || "").trim()); B = B.filter(x => (x.ten || "").trim());
     if (!A.length || !B.length) return;
     const ten = x => deAcc((x.ten || "").trim().toLowerCase());
     const lev = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j;
@@ -1211,7 +1231,7 @@ function repairMonth(m) {
   const k = x => deAcc((x.ten || "").trim().toLowerCase()) + "|" + (x.dieu || "").trim();
   const live = g => g.muc.filter(x => !x.gach_bo);
   const note = (x, t) => { x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + t; };
-  const nn = x => parseInt(String(x.stt).replace(/\D+/g, ""), 10);
+  const nn = x => parseInt((String(x.stt).match(/\d+/) || [""])[0], 10);
   const D = G.DT, T = G.TT, X = G.XX;
   // (0) tiêu đề Truy tố/Xét xử bị đọc lệch cột (TS ghi vào ô Cũ…): Cũ phải bằng H/c tháng trước, Mới Truy tố = đề nghị truy tố của Điều tra
   [[T, D.muc.filter(x => ["KTDT", "KTDT_L"].includes(x.nhom) && !x.gach_bo)], [X, null]].forEach(([g, nguon]) => {
@@ -1224,6 +1244,13 @@ function repairMonth(m) {
       if (!(gq && hc && gq.v + hc.v === cu.v && gq.b + hc.b === cu.b)) { td.gq = ""; td.hc = ""; }
       td.khac = (td.khac ? td.khac + "; " : "") + `Tiêu đề AI đọc lệch cột (${goc}) – đã sắp lại theo H/c tháng trước và số đề nghị truy tố; xem lại ảnh`;
     }
+  });
+  // (0a) Cũ lệch H/c tháng trước đúng một chữ số hay nhầm → lấy H/c tháng trước; rồi Mới = TS − Cũ nếu Mới đọc ra vô lý
+  [T, X].forEach(g => {
+    const td = g.tieu_de, pv = prevHc(m, g.ma), cu = vb(td.cu), ts = vb(td.ts);
+    if (pv && cu && (cu.v !== pv.v || cu.b !== pv.b) && digitAlt(cu.v, pv.v) && digitAlt(cu.b, pv.b)) { td.khac = (td.khac ? td.khac + "; " : "") + `Cũ AI đọc ${td.cu} – sửa thành H/c tháng trước ${fmt(pv.v, pv.b)}`; td.cu = fmt(pv.v, pv.b); }
+    const c2 = vb(td.cu), moi = vb(td.moi), hasList = g.muc.some(x => ["M", "TC", "DTBS", "HL", "DTBS_TA", "PH"].includes(x.nhom) && !x.gach_bo && (x.ten || "").trim());
+    if (ts && c2 && !hasList && ts.v >= c2.v && ts.b >= c2.b && (!moi || moi.v + c2.v > ts.v || moi.b + c2.b > ts.b)) { td.khac = (td.khac ? td.khac + "; " : "") + `Mới AI đọc ${td.moi || "–"} – lấy TS − Cũ = ${fmt(ts.v - c2.v, ts.b - c2.b)}`; td.moi = fmt(ts.v - c2.v, ts.b - c2.b); }
   });
   // (0b) TS đọc sai một chữ số: Cũ + Mới (tiêu đề) khớp TS nếu đổi chữ số hay nhầm → sửa TS
   [T, X].forEach(g => {
@@ -1240,7 +1267,10 @@ function repairMonth(m) {
   [[D, "KTDT"], [T, "TT"], [X, "XX"]].forEach(([g, code]) => {
     const gqSo = vb(g.tieu_de.gq), tsSo = vb(g.tieu_de.ts); if (live(g).some(x => GQ_CODES[g.ma].includes(x.nhom))) return;
     const kh = live(g).filter(x => x.nhom === "KHAC" && x.vu);
-    const hop = gqSo ? kh.length <= gqSo.v && kh.length >= gqSo.v - 2 : (g.ma !== "DT" && kh.length >= 2 && !live(g).some(x => x.nhom === "M") && (!tsSo || kh.length <= tsSo.v));
+    const khB = kh.reduce((a, x) => a + x.bc, 0);
+    if (gqSo && khB === gqSo.b && kh.length !== gqSo.v && digitAlt(gqSo.v, kh.length)) { g.tieu_de.khac = (g.tieu_de.khac ? g.tieu_de.khac + "; " : "") + `gq AI đọc ${g.tieu_de.gq} – sửa thành ${fmt(kh.length, gqSo.b)} theo danh sách`; g.tieu_de.gq = fmt(kh.length, gqSo.b); }
+    const gq2 = vb(g.tieu_de.gq);
+    const hop = gq2 ? (kh.length <= gq2.v && kh.length >= gq2.v - 2) || khB === gq2.b : (g.ma !== "DT" && kh.length >= 2 && !live(g).some(x => x.nhom === "M") && (!tsSo || kh.length <= tsSo.v));
     if (kh.length && hop) kh.forEach(x => { x.nhom = code; note(x, `Tự chuyển Khác → ${CODE[code]} (mục gq${gqSo ? " " + fmt(gqSo.v, gqSo.b) : ""} chưa có dòng nào – đây là danh sách gq)`); });
   });
   // (a) tách vụ: mỗi dòng tách là 1 vụ
