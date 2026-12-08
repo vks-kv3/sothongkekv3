@@ -49,12 +49,25 @@ Chuỗi theo quy ước, mỗi bị cáo cách nhau dấu ";", theo đúng thứ
 ## Ghi chú chuyên đề (mảng "chuyen_de")
 Các ghi chú cuối trang: loai = "CTN" (người chưa thành niên phạm tội), "CH" (xử lý chuyển hướng, ghi biện pháp nếu có), "BH18" (bị hại dưới 18 tuổi), "TD" (án trọng điểm), "PTRKN" (phiên tòa rút kinh nghiệm), "KN" (kiến nghị), "GH" (gia hạn), "KHAC". Chép nguyên văn vào "noi_dung".
 
-## Yêu cầu đầu ra
-- Trả về DUY NHẤT JSON theo schema. Nếu ảnh có nhiều tháng thì mỗi tháng là một phần tử của "cac_thang".
-- Giữ nguyên thứ tự các dòng như trong sổ; "stt" là số thứ tự ghi trong sổ (nếu có).
-- vu, bc là số nguyên. Không bỏ sót dòng nào, kể cả dòng bị gạch.
-- "nghi_van_chung": liệt kê những chỗ không đọc rõ hoặc số tổng trong sổ không khớp với danh sách.
-- Để trả lời nhanh: KHÔNG xuất các trường rỗng, chuỗi rỗng hoặc giá trị false; không giải thích ngoài JSON.`;
+## Yêu cầu đầu ra – ĐỊNH DẠNG DÒNG GỌN (để trả lời nhanh)
+Không dùng JSON, không markdown, không giải thích. Mỗi thông tin một dòng, các trường cách nhau bằng dấu "|", trường trống để trống (có thể bỏ các trường trống ở cuối dòng). Không dùng dấu "|" trong nội dung.
+THANG|MM/YYYY                                   ← mở đầu mỗi tháng (ghi lại nếu trang có tiêu đề tháng)
+TD|giai_đoạn|ts|cu|moi|gq|hc|khac               ← số tiêu đề của một phần; giai_đoạn = DT, TT hoặc XX
+R|giai_đoạn|nhom|stt|ten|dieu|vu|bc|can_cu|hinh_phat|co|ghi_chu|nghi_van   ← mỗi vụ một dòng
+CD|loai|noi_dung                                ← ghi chú chuyên đề
+NV|nội dung                                     ← chỗ đọc không rõ / số không khớp
+Trường "co" ghép các chữ cái: X = dòng bị gạch bỏ, C = cuối kỳ chưa nhận lại hồ sơ, T = vụ Tòa trả; để trống nếu không có.
+Ví dụ:
+THANG|11/2026
+TD|DT|33/55|23/30|8/23|9/16|24/39
+R|DT|M|1|Phong|318|1|5
+R|DT|M_BC||Bình|251|0|2||||*2bc
+R|DT|DC|1|Phát|173|1|1|91K2|||Xử lý chuyển hướng
+R|XX|XX|2|Nam|321|1|4||24th CTKGG +PT 20tr; 18th CTKGG; 15th CTKGG; 18th CTKGG +PT 15tr
+R|TT|TRA_DT||Thắng|174|1|1|thiếu CC||C
+R|XX|M|3|Tịnh|260|1|1|||X|dòng bị gạch
+CD|CTN|01 bị can 318, 16 tuổi
+- Giữ nguyên thứ tự các dòng như trong sổ. vu, bc là số nguyên. Không bỏ sót dòng nào, kể cả dòng bị gạch (đánh cờ X).`;
 
 window.RESPONSE_SCHEMA = {
   type: "OBJECT",

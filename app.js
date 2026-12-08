@@ -226,7 +226,7 @@ $("#btnRead").onclick = async () => {
         }
       }
     };
-    const results = await pool(images.map((_, i) => () => runOne(i)), n > 12 ? 3 : 4);
+    const results = await pool(images.map((_, i) => () => runOne(i)), n > 12 ? 4 : 6);
     if (active !== ($("#model").dataset.saved || "")) { try { localStorage.setItem(LS.model, active); } catch (_) {} }
     setData(normalize(mergePages(results)));
     status(`Đã đọc xong ${n} trang trong ${Math.round((Date.now() - t0) / 1000)} giây. Hãy soát lại từng dòng ở bước 2.`);
@@ -284,17 +284,28 @@ function fillModelList(names) {
   $("#models").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
 }
 
-// Gọi Gemini: mức suy luận thấp cho nhanh; tự bỏ các tùy chọn mà mẫu không hỗ trợ.
+// Gọi Gemini. Mặc định: kết quả dạng dòng gọn (ít chữ hơn JSON nhiều lần → nhanh hơn), suy luận ở mức tối thiểu.
+// Tự hạ dần các tùy chọn mà mẫu không hỗ trợ; nếu không đọc được dạng dòng thì thử lại dạng JSON.
+const THINK_STEPS = ["minimal", "low", null];
 async function gemini(model, parts) {
-  let opts = { schema: true, think: true };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try { return await geminiCall(model, parts, opts); }
-    catch (e) {
-      if (opts.think && /thinking/i.test(e.message)) { opts.think = false; continue; }
-      if (opts.schema && /schema/i.test(e.message)) { opts.schema = false; continue; }
+  let think = 0, mode = "lines", schema = true;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      const out = await geminiCall(model, parts, { mode, schema, think: THINK_STEPS[think] });
+      if (mode === "lines") {
+        const j = parseLines(out);
+        if (j) return j;
+        mode = "json"; continue;          // AI không theo dạng dòng → thử JSON
+      }
+      return JSON.parse(out.replace(/^```(json)?|```$/g, "").trim());
+    } catch (e) {
+      if (/thinking/i.test(e.message) && think < THINK_STEPS.length - 1) { think++; continue; }
+      if (mode === "json" && schema && /schema/i.test(e.message)) { schema = false; continue; }
+      if (e instanceof SyntaxError && mode === "json" && schema) { schema = false; continue; }
       throw e;
     }
   }
+  throw new Error("AI trả về nội dung không đọc được.");
 }
 async function geminiCall(model, parts, opts) {
   const waits = [2, 5];   // thử lại nhanh; quá tải lâu thì chuyển mẫu khác
@@ -308,11 +319,16 @@ async function geminiCall(model, parts, opts) {
     }
   }
 }
-async function geminiOnce(model, parts, { schema, think }) {
-  const gc = { temperature: 0.1, responseMimeType: "application/json" };
-  if (schema) gc.responseSchema = window.RESPONSE_SCHEMA;
-  if (think) gc.thinkingConfig = /gemini-2\./.test(model) ? { thinkingBudget: 512 } : { thinkingLevel: "low" };
-  const body = { systemInstruction: { parts: [{ text: window.SYSTEM_PROMPT }] }, contents: [{ role: "user", parts }], generationConfig: gc };
+async function geminiOnce(model, parts, { mode, schema, think }) {
+  const gc = { temperature: 0.1 };
+  let sys = window.SYSTEM_PROMPT;
+  if (mode === "json") {
+    gc.responseMimeType = "application/json";
+    if (schema) gc.responseSchema = window.RESPONSE_SCHEMA;
+    sys += "\n\nLƯU Ý: lần này KHÔNG dùng định dạng dòng; trả về DUY NHẤT JSON theo schema (cac_thang → giai_doan → muc), bỏ các trường rỗng.";
+  }
+  if (think) gc.thinkingConfig = /gemini-2\./.test(model) ? { thinkingBudget: think === "minimal" ? 0 : 512 } : { thinkingLevel: think };
+  const body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts }], generationConfig: gc };
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey() }, body: JSON.stringify(body)
   });
@@ -320,7 +336,30 @@ async function geminiOnce(model, parts, { schema, think }) {
   if (!r.ok) { const err = new Error(j.error?.message || `HTTP ${r.status}`); err.status = r.status; throw err; }
   const text = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
   if (!text) throw new Error("AI không trả về nội dung (" + (j.candidates?.[0]?.finishReason || "không rõ") + ").");
-  return JSON.parse(text.replace(/^```(json)?|```$/g, "").trim());
+  return text;
+}
+// Chuyển kết quả dạng dòng gọn thành cấu trúc dữ liệu; trả null nếu không nhận ra dòng nào
+function parseLines(text) {
+  const months = []; let cur = null, n = 0;
+  const month = t => { cur = { thang: t || (cur && cur.thang) || "", giai_doan: [], chuyen_de: [], nghi_van_chung: [] }; months.push(cur); };
+  const stage = ma => { if (!cur) month(""); let g = cur.giai_doan.find(x => x.ma === ma); if (!g) { g = { ma, tieu_de: {}, muc: [] }; cur.giai_doan.push(g); } return g; };
+  text.replace(/```\w*/g, "").split(/\r?\n/).forEach(raw => {
+    const line = raw.trim(); if (!line) return;
+    const f = line.split("|").map(x => x.trim());
+    const tag = f[0].toUpperCase();
+    if (tag === "THANG") { const t = f[1] || ""; if (!cur || (cur.thang && t && cur.thang !== t)) month(t); else if (t) cur.thang = t; n++; }
+    else if (tag === "TD" && STAGES[f[1]]) {
+      const g = stage(f[1]); ["ts", "cu", "moi", "gq", "hc", "khac"].forEach((k, i) => { if (f[i + 2]) g.tieu_de[k] = f[i + 2]; }); n++;
+    } else if (tag === "R" && STAGES[f[1]]) {
+      const co = (f[10] || "").toUpperCase();
+      stage(f[1]).muc.push({ nhom: f[2], stt: f[3] || "", ten: f[4] || "", dieu: f[5] || "", vu: toInt(f[6]), bc: toInt(f[7]),
+        can_cu: f[8] || "", hinh_phat: f[9] || "", gach_bo: co.includes("X"), chua_nhan_lai: co.includes("C") || undefined, toa_tra: co.includes("T"),
+        ghi_chu: f[11] || "", nghi_van: f.slice(12).join(" ") || "" });
+      n++;
+    } else if (tag === "CD") { if (!cur) month(""); cur.chuyen_de.push({ loai: f[1] || "KHAC", noi_dung: f.slice(2).join(" | ") }); n++; }
+    else if (tag === "NV") { if (!cur) month(""); cur.nghi_van_chung.push(f.slice(1).join(" | ")); n++; }
+  });
+  return n ? { cac_thang: months } : null;
 }
 
 /* ---------------- Dữ liệu ---------------- */
