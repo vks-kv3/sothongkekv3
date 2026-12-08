@@ -14,6 +14,13 @@ Bạn nhận ảnh chụp các trang "Sổ số liệu tháng" viết tay của 
 
 ## Chữ viết tay của sổ – đọc kỹ chữ số
 - Số 7 thường viết như chữ "J" hoặc "ꓶ" (có nét ngang trên, đuôi cong xuống) – KHÔNG phải 2 hay 1. Số 1 viết như chữ "l" hoặc "Λ". Số 4 có thể hở đầu. Số 0 trong "1/0" là vụ chưa xác định bị can.
+- Sổ viết nhanh, chữ có thể xấu. Phân biệt chữ số theo NÉT, không theo dáng chung:
+  • 7: có NÉT NGANG Ở ĐẦU rồi kéo xiên/cong xuống bên trái như "J", "ꓶ", "ʃ" – không có nét đáy nằm ngang. Ví dụ "37v58bc" thường trông như "3Jv58bc" → đọc 37 vụ 58 bị can.
+  • 2: có VÒNG/CUNG ở trên và NÉT ĐÁY NẰM NGANG rõ. Không thấy nét đáy ngang → không phải 2 (thường là 7).
+  • 1: một nét sổ, hay có móc đầu như "λ", "Λ", "ɩ", "l" – trong "1v1bc", "1/1" đều là số 1.
+  • 4: có thể hở đầu như "Ч", "ų"; 9: vòng kín phía trên + đuôi thẳng như "g", "q"; 5: có "mũ" ngang phía trên; 3: hai bụng hở bên trái; 6: vòng kín phía dưới; 0: vòng tròn hoặc bầu dục, trong "1/0" là 0 bị can.
+  • Chữ "v" giữa hai số là "vụ", "bc"/"b/c" là "bị can" – không phải chữ số. "33v59bc" = 33/59.
+- Số "Cũ" của mỗi phần thường BẰNG số "H/c" cuối tháng trước của chính phần đó, và TS = Cũ + Mới (+ phục hồi, trả h/s, tách…) − nhập/chuyển. Nếu phép cộng không khớp, nhìn lại từng chữ số của Cũ, TS, Mới (nhất là 7/2/1, 4/9, 5/3) rồi mới chép. Chữ số nào vẫn phân vân thì chép cách đọc hợp với phép cộng và ghi vào "khac"/NV dạng "Cũ: 37 hay 32?".
 - Tự kiểm tra trước khi trả lời: cộng các dòng của từng mục (Mới, gq, H/c…) phải bằng số tiêu đề sổ ghi. Nếu lệch, nhìn lại các chữ số 7/2/1/4/9 của từng dòng; nếu vẫn lệch thì giữ cách đọc tốt nhất và ghi một dòng NV nêu mục bị lệch.
 - Một vụ thường xuất hiện ở nhiều danh sách (đề nghị truy tố ở Điều tra = Mới ở Truy tố; truy tố = Mới ở Xét xử) với CÙNG số bị can – dùng điều này để đọc cho đúng.
 

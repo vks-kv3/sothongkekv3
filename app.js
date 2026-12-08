@@ -569,6 +569,21 @@ function digitAlt(a, b) {
   const ok = new Set(["72", "27", "71", "17", "49", "94"]);
   return [...x].every((c, i) => c === y[i] || ok.has(c + y[i]));
 }
+// H/c cuối tháng trước của một giai đoạn = Cũ tháng này
+function prevHc(m, ma) {
+  const [mm, yy] = String(m.thang || "").split("/").map(Number); if (!mm || !yy) return null;
+  const key = mm === 1 ? `12/${yy - 1}` : `${String(mm - 1).padStart(2, "0")}/${yy}`;
+  const pm = (data?.cac_thang || []).find(x => normThang(x.thang) === key);
+  const g = pm && pm.giai_doan.find(x => x.ma === ma);
+  if (g && vb(g.tieu_de.hc)) return vb(g.tieu_de.hc);
+  try { const st = JSON.parse(localStorage.getItem("stk_kv3_hc") || "{}"); return vb(st[key]?.[ma]); } catch (e) { return null; }
+}
+const normThang = t => { const [a, b] = String(t || "").split("/"); return a && b ? `${String(+a).padStart(2, "0")}/${b}` : ""; };
+function saveHc(m) {
+  try { const st = JSON.parse(localStorage.getItem("stk_kv3_hc") || "{}"), k = normThang(m.thang); if (!k) return;
+    st[k] = Object.fromEntries(m.giai_doan.filter(g => vb(g.tieu_de.hc)).map(g => [g.ma, g.tieu_de.hc]));
+    localStorage.setItem("stk_kv3_hc", JSON.stringify(st)); } catch (e) {}
+}
 const toInt = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
 function vb(s) { const m = String(s || "").match(/(\d+)\s*(?:\/|v)\s*(\d+)/i); return m ? { v: +m[1], b: +m[2] } : null; }
 const fmt = (v, b) => `${v}/${b}`;
@@ -613,13 +628,20 @@ function compute(m) {
     let cu = vb(td.cu), cuSuyRa = false;
     const tsSo = vb(td.ts);
     // Số Cũ hay bị đọc nhầm 7 → 2/1. Nếu đổi chữ số 2/1 ↔ 7 làm cho TS = Cũ + Mới (tiêu đề) + các mục tăng khác − giảm thì sửa luôn.
-    if (cu && tsSo && moiSo) {
+    if (cu && ((tsSo && moiSo) || prevHc(m, ma))) {
       const others = add(sum(L, isIn(...otherInc)), neg(dec));
-      const cands = [add(tsSo, neg(moiSo), neg(others)), add(tsSo, neg(moiSo), sum(L, isIn("PH", "DTBS", "TACH")), neg(others))];
-      const fixed = cands.find(c => (c.v !== cu.v || c.b !== cu.b) && digitAlt(cu.v, c.v) && digitAlt(cu.b, c.b));
+      const cands = tsSo && moiSo ? [add(tsSo, neg(moiSo), neg(others)), add(tsSo, neg(moiSo), sum(L, isIn("PH", "DTBS", "TACH")), neg(others))] : [];
+      // ưu tiên H/c kỳ trước (tháng trước trong cùng phiên hoặc đã lưu trên máy) – Cũ tháng này = H/c tháng trước
+      const pv = prevHc(m, ma); if (pv) cands.unshift(pv);
+      // sửa riêng từng số (vụ, bị can): chỉ đổi khi số đọc được khác và chỉ lệch ở chữ số hay nhầm
+      let fixed = null;
+      for (const c of cands) {
+        const v = c.v !== cu.v && c.v >= 0 && digitAlt(cu.v, c.v) ? c.v : cu.v, b = c.b !== cu.b && c.b >= 0 && digitAlt(cu.b, c.b) ? c.b : cu.b;
+        if (v !== cu.v || b !== cu.b) { fixed = { v, b }; break; }
+      }
       if (fixed) { G.cuSua = `${fmt(cu.v, cu.b)} → ${fmt(fixed.v, fixed.b)}`; cu = fixed; td.cu = fmt(fixed.v, fixed.b); }
     }
-    if (G.cuSua) notes.push(`Số Cũ AI đọc ${G.cuSua.split(' → ')[0]} không khớp TS ${td.ts} − Mới ${td.moi}; đổi chữ số 2/1 ↔ 7 thì khớp → đã sửa Cũ thành ${G.cuSua.split(' → ')[1]} (xem lại ảnh)`);
+    if (G.cuSua) notes.push(`Số Cũ AI đọc ${G.cuSua.split(' → ')[0]} không khớp TS ${td.ts} − Mới ${td.moi}; so với TS − Mới / H/c tháng trước, đổi chữ số hay nhầm (7 ↔ 2/1, 4 ↔ 9) thì khớp → đã sửa Cũ thành ${G.cuSua.split(' → ')[1]} (xem lại ảnh)`);
     if (!cu && tsSo) { cu = add(tsSo, neg(inc), dec); cuSuyRa = true; notes.push(`Không đọc được số Cũ – suy ra từ TS sổ ghi: Cũ = ${fmt(cu.v, cu.b)} (kiểm tra lại với H/c tháng trước)`); }
     cu = cu || { v: 0, b: 0 };
     // Tiêu đề sổ tự khớp (TS = Cũ + Mới + tăng khác − giảm) mà danh sách Mới cộng lệch → danh sách bị đọc sai/thiếu, dùng số tiêu đề cho tổng (Biểu 02/03)
@@ -714,6 +736,7 @@ function parsePenalties(str) {
 
 /* ---------------- Render: bảng soát ---------------- */
 function renderAll() {
+  try { saveHc(M()); } catch (e) {}
   const m = M();
   $("#monthLabel").textContent = "Tháng " + (m.thang || "?");
   $("#warnings").innerHTML = m.nghi_van_chung.length ? `<div class="chk-bad"><b>AI lưu ý:</b><br>${m.nghi_van_chung.map(esc).join("<br>")}</div>` : "";
@@ -839,7 +862,8 @@ function checks(m, r) {
       if (cuSo && tsSo && !x.cuSuyRa) {
         const need = { v: tsSo.v - x.inc.v + x.dec.v, b: tsSo.b - x.inc.b + x.dec.b };
         if ((need.v !== cuSo.v || need.b !== cuSo.b) && need.v >= 0 && need.b >= 0)
-          out.push({ ok: false, st: k, msg: `${name}: theo TS sổ ghi ${fmt(tsSo.v, tsSo.b)} và các mục tăng/giảm thì Cũ phải là <b>${fmt(need.v, need.b)}</b>, nhưng đang đọc được <b>${fmt(cuSo.v, cuSo.b)}</b> – kiểm tra lại số Cũ (hay gặp: 7 đọc thành 2 hoặc 1) hoặc mục Mới.` });
+          { const pv = prevHc(m, k), pvOk = pv && pv.v === cuSo.v && pv.b === cuSo.b;
+          out.push({ ok: false, st: k, msg: `${name}: Cũ <b>${fmt(cuSo.v, cuSo.b)}</b> (theo sổ${pvOk ? ", khớp H/c tháng trước" : pv ? `; H/c tháng trước ${fmt(pv.v, pv.b)}` : ""}) + các mục tăng − giảm đọc được = <b>${fmt(cuSo.v + x.inc.v - x.dec.v, cuSo.b + x.inc.b - x.dec.b)}</b>, nhưng TS sổ ghi <b>${fmt(tsSo.v, tsSo.b)}</b> – lệch ${fmt(tsSo.v - cuSo.v - x.inc.v + x.dec.v, tsSo.b - cuSo.b - x.inc.b + x.dec.b)}. ${pvOk ? "Cũ đã đúng, lỗi nằm ở danh sách Mới/phục hồi/tách… – xem dòng nào thừa hoặc thiếu." : "Kiểm tra số Cũ trên ảnh (7 hay bị đọc thành 2/1) – nên đối chiếu H/c tháng trước trên phần mềm thống kê – rồi đến danh sách Mới."}` }); }
       } }
     if (!vb(td.cu) && !vb(td.ts) && !x.cuSuyRa) out.push({ ok: false, st: k, msg: `${name}: chưa có số "Cũ" và "TS" – nhập ở ô Cũ để tính tổng thụ lý.` });
     // danh sách Mới so với số Mới sổ ghi
