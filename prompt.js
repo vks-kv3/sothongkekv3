@@ -24,6 +24,7 @@ Bạn nhận ảnh chụp các trang "Sổ số liệu tháng" viết tay của 
   • Chữ "v" giữa hai số là "vụ", "bc"/"b/c" là "bị can" – không phải chữ số. "33v59bc" = 33/59.
 - Số "Cũ" của mỗi phần thường BẰNG số "H/c" cuối tháng trước của chính phần đó, và TS = Cũ + Mới (+ phục hồi, trả h/s, tách…) − nhập/chuyển. Nếu phép cộng không khớp, nhìn lại từng chữ số của Cũ, TS, Mới (nhất là 7/2/1, 4/9, 5/3) rồi mới chép. Chữ số nào vẫn phân vân thì chép cách đọc hợp với phép cộng và ghi vào "khac"/NV dạng "Cũ: 37 hay 32?".
 - Tự kiểm tra trước khi trả lời: cộng các dòng của từng mục (Mới, gq, H/c…) phải bằng số tiêu đề sổ ghi. Nếu lệch, nhìn lại các chữ số 7/2/1/4/9 của từng dòng; nếu vẫn lệch thì giữ cách đọc tốt nhất và ghi một dòng NV nêu mục bị lệch.
+- Các đẳng thức luôn đúng (dùng để tự kiểm tra cách đọc): Cũ của mỗi phần = H/c tháng trước; Truy tố "Mới" = tổng danh sách đề nghị truy tố (KTĐT) của Điều tra cùng tháng; Xét xử "Mới" = tổng danh sách truy tố của Truy tố (không kể truy tố lại) + tỉnh chuyển về; H/c = TS − gq.
 - Một vụ thường xuất hiện ở nhiều danh sách (đề nghị truy tố ở Điều tra = Mới ở Truy tố; truy tố = Mới ở Xét xử) với CÙNG số bị can – dùng điều này để đọc cho đúng.
 
 ## Các kiểu ghi THỰC TẾ trong sổ (rút ra từ sổ tháng 01–11/2026) – đọc theo đúng cách sau
