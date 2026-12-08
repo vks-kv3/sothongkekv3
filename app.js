@@ -584,10 +584,40 @@ function prevHc(m, ma) {
   try { const st = JSON.parse(localStorage.getItem("stk_kv3_hc") || "{}"); return vb(st[key]?.[ma]); } catch (e) { return null; }
 }
 const normThang = t => { const [a, b] = String(t || "").split("/"); return a && b ? `${String(+a).padStart(2, "0")}/${b}` : ""; };
+// Tạm đình chỉ tính đến cuối kỳ (Biểu 02 dòng 151/153, 342/343; Biểu 03 dòng 82/83) – BẮT BUỘC nhập mỗi tháng
+const TDC_CK = { DT: ["151/153", "Tổng số vụ/bị can CQĐT tạm đình chỉ tính đến cuối kỳ"], TT: ["342/343", "Tổng số vụ/bị can VKS tạm đình chỉ tính đến cuối kỳ"], XX: ["82/83", "Tổng số vụ/bị cáo Tòa án tạm đình chỉ tính đến cuối kỳ"] };
+// Số đã nhập trên phần mềm thống kê (Biểu 02 dòng 151/153, 342/343; Biểu 03 dòng 82/83) các tháng 01–11/2026
+const TDC_CK_PM = {"01/2026": {"DT": "43/3", "TT": "0/0", "XX": "0/0"}, "02/2026": {"DT": "44/3", "TT": "0/0", "XX": "0/0"}, "03/2026": {"DT": "44/3", "TT": "0/0", "XX": "0/0"}, "04/2026": {"DT": "46/3", "TT": "0/0", "XX": "0/0"}, "05/2026": {"DT": "46/3", "TT": "0/0", "XX": "0/0"}, "06/2026": {"DT": "44/3", "TT": "0/0", "XX": "0/0"}, "07/2026": {"DT": "44/3", "TT": "0/0", "XX": "0/0"}, "08/2026": {"DT": "44/3", "TT": "0/0", "XX": "0/0"}, "09/2026": {"DT": "44/3", "TT": "0/0", "XX": "0/0"}, "10/2026": {"DT": "43/2", "TT": "0/0", "XX": "0/0"}, "11/2026": {"DT": "41/1", "TT": "0/0", "XX": "0/0"}};
+function prevTdcCk(m, ma) {
+  const [mm, yy] = String(m.thang || "").split("/").map(Number); if (!mm || !yy) return null;
+  const key = mm === 1 ? `12/${yy - 1}` : `${String(mm - 1).padStart(2, "0")}/${yy}`;
+  const pm = (data?.cac_thang || []).find(x => normThang(x.thang) === key);
+  const g = pm && pm.giai_doan.find(x => x.ma === ma);
+  if (g && vb(g.tieu_de.tdc_ck)) return vb(g.tieu_de.tdc_ck);
+  try { const v = vb(JSON.parse(localStorage.getItem("stk_kv3_tdcck") || "{}")[key]?.[ma]); if (v) return v; } catch (e) {}
+  return vb(TDC_CK_PM[key]?.[ma]);
+}
+// gợi ý = cuối kỳ trước + TĐC trong kỳ − phục hồi trong kỳ (chỉ để tham khảo, phải đối chiếu sổ theo dõi án TĐC)
+function goiYTdcCk(m, ma) {
+  const p = prevTdcCk(m, ma); if (!p) return null;
+  const g = m.giai_doan.find(x => x.ma === ma), L = g.muc.filter(x => !x.gach_bo);
+  const t = sum(L, isIn("TDC")), ph = sum(L, isIn("PH"));
+  return { v: p.v + t.v - ph.v, b: p.b + t.b - ph.b };
+}
+function tdcCkInput(g, gi) {
+  const [ma, ten] = TDC_CK[g.ma], val = g.tieu_de.tdc_ck || "", gy = goiYTdcCk(M(), g.ma);
+  return `<label class="req ${vb(val) ? "" : "empty"}" title="${esc(ten)} – bắt buộc nhập (Biểu ${g.ma === "XX" ? "03" : "02"} dòng ${ma})">TĐC cuối kỳ <b>*</b> (dòng ${ma})
+    <input data-g="${gi}" data-h="tdc_ck" value="${esc(val)}" placeholder="${gy ? "gợi ý " + fmt(gy.v, gy.b) : "vụ/bc"}"></label>
+    ${TDC_CK_PM[normThang(M().thang)] ? `<span class="status"><b>Phần mềm đã nhập tháng này: ${TDC_CK_PM[normThang(M().thang)][g.ma]}</b></span>` : ""}
+    <span class="status">${gy ? `Gợi ý = cuối kỳ tháng trước + TĐC trong kỳ − phục hồi; đối chiếu sổ theo dõi án TĐC rồi nhập.` : `Nhập số vụ/bị can đang tạm đình chỉ đến cuối tháng (xem Biểu tháng trước trên phần mềm).`}</span>`;
+}
 function saveHc(m) {
   try { const st = JSON.parse(localStorage.getItem("stk_kv3_hc") || "{}"), k = normThang(m.thang); if (!k) return;
     st[k] = Object.fromEntries(m.giai_doan.filter(g => vb(g.tieu_de.hc)).map(g => [g.ma, g.tieu_de.hc]));
-    localStorage.setItem("stk_kv3_hc", JSON.stringify(st)); } catch (e) {}
+    localStorage.setItem("stk_kv3_hc", JSON.stringify(st));
+    const tc = JSON.parse(localStorage.getItem("stk_kv3_tdcck") || "{}");
+    tc[k] = Object.fromEntries(m.giai_doan.filter(g => vb(g.tieu_de.tdc_ck)).map(g => [g.ma, g.tieu_de.tdc_ck]));
+    localStorage.setItem("stk_kv3_tdcck", JSON.stringify(tc)); } catch (e) {}
 }
 // Điều luật gặp trong thống kê của đơn vị (Biểu 10 năm 2026). Đọc ra điều lạ mà đổi chữ số hay nhầm thì ra điều quen → sửa.
 const DIEU_QUEN = new Set("128 134 138 145 146 168 170 171 173 174 175 178 180 190 191 201 215 226 227 232 249 250 251 255 260 304 318 319 321 322 348".split(" "));
@@ -827,6 +857,7 @@ function stageHtml(g, gi) {
       ${["ts","cu","moi","gq","hc"].map(k => `<label>${{ts:"TS",cu:"Cũ",moi:"Mới",gq:"gq",hc:"H/c"}[k]} <input data-g="${gi}" data-h="${k}" value="${esc(td[k] || "")}" placeholder="v/bc"></label>`).join("")}
       ${td.khac ? `<span class="status">${esc(td.khac)}</span>` : ""}
     </div>
+    <div class="hdr req-row">${tdcCkInput(g, gi)}</div>
     <div class="wide"><table class="ed"><thead><tr><th>Nhóm</th><th>STT</th><th>Tên</th><th>Điều</th><th>Vụ</th><th>BC</th><th>Căn cứ</th><th>${g.ma === "XX" ? "Hình phạt từng bị cáo" : "Trả hồ sơ"}</th><th>Ghi chú</th><th title="Gạch bỏ">Gạch</th><th>${images.length ? `<button class="del" data-allimg="1" title="Xem ảnh các trang">🖼</button>` : ""}</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <button class="ghost add" data-add="${gi}">+ Thêm dòng</button>
@@ -875,7 +906,9 @@ function bindEditors() {
     const ib = $("[data-img]", tr); if (ib) ib.onclick = () => showPage(+ib.dataset.img);
     $("[data-del]", tr).onclick = () => { M().giai_doan[+tr.dataset.g].muc.splice(+tr.dataset.i, 1); renderAll(); };
   });
-  $$("#stages [data-h]").forEach(inp => inp.oninput = () => { M().giai_doan[+inp.dataset.g].tieu_de[inp.dataset.h] = inp.value; recalc(); });
+  $$("#stages [data-h]").forEach(inp => inp.oninput = () => { M().giai_doan[+inp.dataset.g].tieu_de[inp.dataset.h] = inp.value;
+    if (inp.dataset.h === "tdc_ck") { inp.closest("label").classList.toggle("empty", !vb(inp.value)); saveHc(M()); }
+    recalc(); });
   $$("#stages [data-add]").forEach(b => b.onclick = () => {
     const g = M().giai_doan[+b.dataset.add];
     g.muc.push({ nhom: "HC", stt: "", ten: "", dieu: "", vu: 1, bc: 1, can_cu: "", hinh_phat: "", chua_nhan_lai: false, toa_tra: false, gach_bo: false, ghi_chu: "", nghi_van: "" });
@@ -999,6 +1032,7 @@ function checks(m, r) {
     const chinh = sum(R.L, isIn(...main)), du = { v: gs.v - chinh.v - R.tdc.v - (R.cdi?.v || 0), b: gs.b - chinh.b - R.tdc.b - (R.cdi?.b || 0) };
     if (!R.dc.v && (du.v > 0 || du.b > 0)) out.push({ ok: false, st, msg: `${name}: sổ ghi gq ${fmt(gs.v, gs.b)} nhưng danh sách chỉ có ${fmt(chinh.v, chinh.b)}${R.tdc.v ? ` + TĐC ${fmt(R.tdc.v, R.tdc.b)}` : ""} và chưa có dòng đình chỉ – còn thiếu ${fmt(du.v, du.b)}, thường là vụ đình chỉ (ghi "(ĐC)" bên cạnh). Đổi nhóm dòng đó thành ĐC để dòng 100/117 không bị 0/0.` });
   });
+  ["DT", "TT", "XX"].forEach(ma => { if (!vb(g[ma].tieu_de.tdc_ck)) { const gy = goiYTdcCk(m, ma); out.push({ ok: false, st: ma, msg: `<b style="color:#b00020">Chưa nhập TĐC cuối kỳ</b> ${STAGES[ma]} (dòng ${TDC_CK[ma][0]}) – bắt buộc${gy ? `, gợi ý ${fmt(gy.v, gy.b)}` : ""}. Nhập ở ô màu đỏ đầu phần ${STAGES[ma]}.` }); } });
   r.DT.L.filter(isIn("NHAP")).forEach(x => { if (!x.bc) out.push({ ok: false, st: "DT", msg: `Nhập vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b> đang ghi ${fmt(x.vu, x.bc)} – phần mềm trừ cả bị can của vụ bị nhập (dòng 61/68 thường là 1/1). Sửa số bị can cho đúng.` }); });
   // cảnh báo theo quy ước
   if (r.DT.cdi.v || r.DT.tdc.v) out.push({ ok: true, msg: `Điều tra: chuyển đi ${fmt(r.DT.cdi.v, r.DT.cdi.b)} và TĐC ${fmt(r.DT.tdc.v, r.DT.tdc.b)} đã được tách khỏi gq (dòng 75/76, 134/141).` });
@@ -1017,11 +1051,15 @@ function line(ma, ten, val) { const z = !val || (val.v === 0 && val.b === 0) || 
 function tbl(head, rows) {
   return `<div class="bieu wide"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
+function tdcCkLine(ma) {
+  const g = M().giai_doan.find(x => x.ma === ma), v = vb(g?.tieu_de.tdc_ck);
+  return { ma: TDC_CK[ma][0], ten: TDC_CK[ma][1] + " (BẮT BUỘC)", val: v || "chưa nhập", z: false, req: !v };
+}
 function rowsLines(list) {
   return list.map(l => {
     let v = l.val;
     if (v && typeof v === "object" && "v" in v) v = l.ma.includes("/") ? fmt(v.v, v.b) : (l.which === "b" ? v.b : v.v);
-    return `<tr class="${l.z ? "z" : ""}"><td class="n">${l.ma}</td><td>${l.ten}</td><td class="v">${v ?? ""}</td></tr>`;
+    return `<tr class="${l.z ? "z" : ""} ${l.req !== undefined ? "req-line" : ""} ${l.req ? "req-miss" : ""}"><td class="n">${l.ma}</td><td>${l.ten}</td><td class="v">${v ?? ""}</td></tr>`;
   });
 }
 function b02Lines(r) {
@@ -1038,7 +1076,7 @@ function b02Lines(r) {
     line("100/117", "Đình chỉ điều tra", D.dc), line("101/118", "Tr.đó: sau khi VKS trả hồ sơ ĐTBS", dcBy(D.L, /ĐTBS|DTBS/i)), line("102/119", "Tr.đó: K2 Đ155", dcBy(D.L, /155/)),
     line("109/126", "Tr.đó: K2 Đ91 (xử lý chuyển hướng)", dcBy(D.L, /91/)),
     line("134/141", "Tạm đình chỉ trong kỳ", D.tdc), line("135", "Tr.đó: chưa xác định bị can (vụ)", { v: tdcNo.v, b: tdcNo.b }),
-    line("154/156", "Còn lại chưa kết thúc điều tra", D.hc),
+    line("154/156", "Còn lại chưa kết thúc điều tra", D.hc), tdcCkLine("DT"),
     ["— TRUY TỐ —"],
     line("260/265", "Còn lại kỳ trước", T.cu), line("261/266", "Tạm đình chỉ được phục hồi", T.ph), line("262/267", "Nhận lại do Tòa trả để ĐTBS", T.dtbsta),
     line("263/268", "Tách từ vụ khác", T.tach), line("264/269", "Nhập vào vụ khác", T.nhap), line("270/271", "Mới thụ lý", T.m),
@@ -1046,7 +1084,7 @@ function b02Lines(r) {
     line("278/279", "VKS trả hồ sơ ĐTBS, cuối kỳ chưa nhận lại", T.traChua), line("280/281", "TỔNG THỤ LÝ", T.ts),
     line("282/285", "Đã giải quyết (truy tố + đình chỉ)", T.gq), line("292/296", "Truy tố", T.tt), line("293/297", "Tr.đó: đã truy tố kỳ trước (Tòa trả)", T.ttl),
     line("294/298", "Tr.đó: VKS cấp trên phân công", T.tttc), line("300/310", "Đình chỉ", T.dc), line("301/311", "Tr.đó: sau khi Tòa trả hồ sơ", dcBy(T.L, /T[òo]a|TA/i)),
-    line("326/332", "Tạm đình chỉ", T.tdc), line("344/346", "Còn lại chưa giải quyết", T.hc),
+    line("326/332", "Tạm đình chỉ", T.tdc), line("344/346", "Còn lại chưa giải quyết", T.hc), tdcCkLine("TT"),
     line("352/367", "VKS trả hồ sơ cho CQĐT để ĐTBS (không tính vụ Tòa trả)", T.traKhongToa),
   ];
 }
@@ -1057,7 +1095,7 @@ function b03Lines(r) {
     line("9/12", "Mới thụ lý (gồm cả vụ cấp trên phân công)", { v: X.m.v + X.tc.v, b: X.m.b + X.tc.b }), line("10/13", "Tr.đó: VKS cấp trên phân công", X.tc),
     line("15/16", "Tòa trả hồ sơ ĐTBS, cuối kỳ chưa nhận lại", X.traChua), line("17/18", "TỔNG THỤ LÝ", X.ts),
     line("22/35", "Đã xét xử sơ thẩm", X.xx), line("52/61", "Tòa đình chỉ", X.dc), line("70/76", "Tòa tạm đình chỉ", X.tdc),
-    line("84/86", "Còn lại chưa giải quyết", X.hc), line("88/111", "Tòa trả hồ sơ cho VKS để ĐTBS", X.tra),
+    line("84/86", "Còn lại chưa giải quyết", X.hc), tdcCkLine("XX"), line("88/111", "Tòa trả hồ sơ cho VKS để ĐTBS", X.tra),
   ];
 }
 function renderLines(list) {
@@ -1159,6 +1197,7 @@ function transcript(m, r) {
   parts("DT", [["Danh sách GQ:", ["KTDT","KTDT_L","DC"]], ["TĐC:", ["TDC"]]]);
   L.push(`- TĐC: ${fmt(D.tdc.v, D.tdc.b)}`);
   L.push(`- H/c (tính): ${fmt(D.hc.v, D.hc.b)}; danh sách H/c cộng: ${fmt(D.hcList.v, D.hcList.b)}`);
+  { const t = m.giai_doan.find(x => x.ma === "DT").tieu_de.tdc_ck; L.push(`- TĐC tính đến cuối kỳ (dòng ${TDC_CK.DT[0]}, bắt buộc): ${vb(t) ? t : "CHƯA NHẬP"}`); }
   parts("DT", [["Danh sách H/c:", ["HC"]], ["Khác:", ["KHAC"]]]);
   L.push("");
 
@@ -1171,6 +1210,7 @@ function transcript(m, r) {
   L.push(`- TRẢ-ĐT (VKS trả CQĐT, không phải gq): ${fmt(T.tra.v, T.tra.b)}`);
   parts("TT", [["Danh sách trả hồ sơ:", ["TRA_DT"]]]);
   L.push(`- H/c (tính): ${fmt(T.hc.v, T.hc.b)}; danh sách H/c cộng: ${fmt(T.hcList.v, T.hcList.b)}`);
+  { const t = m.giai_doan.find(x => x.ma === "TT").tieu_de.tdc_ck; L.push(`- TĐC tính đến cuối kỳ (dòng ${TDC_CK.TT[0]}, bắt buộc): ${vb(t) ? t : "CHƯA NHẬP"}`); }
   parts("TT", [["Danh sách H/c:", ["HC"]], ["Khác:", ["KHAC"]]]);
   L.push("");
 
@@ -1183,6 +1223,7 @@ function transcript(m, r) {
   L.push(`- TA-TRẢ (Tòa trả hồ sơ ĐTBS, không phải XX): ${fmt(X.tra.v, X.tra.b)}`);
   parts("XX", [["Danh sách Tòa trả:", ["TA_TRA"]]]);
   L.push(`- H/c (tính): ${fmt(X.hc.v, X.hc.b)}; danh sách H/c cộng: ${fmt(X.hcList.v, X.hcList.b)}`);
+  { const t = m.giai_doan.find(x => x.ma === "XX").tieu_de.tdc_ck; L.push(`- TĐC tính đến cuối kỳ (dòng ${TDC_CK.XX[0]}, bắt buộc): ${vb(t) ? t : "CHƯA NHẬP"}`); }
   parts("XX", [["Danh sách H/c:", ["HC"]], ["Khác:", ["KHAC"]]]);
   L.push("");
 

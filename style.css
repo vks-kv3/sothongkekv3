@@ -87,3 +87,11 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:10px 16px 2
 #viewer .vimg{flex:1;overflow:auto}
 #viewer img{width:100%;display:block}
 #viewer.big img{width:auto;max-width:none}
+
+/* TĐC cuối kỳ – bắt buộc nhập */
+.req-row{margin-top:4px}
+label.req{color:#b00020;font-weight:600}
+label.req input{border:2px solid #b00020}
+label.req.empty input{background:#fde7ea}
+tr.req-line td{color:#b00020;font-weight:600}
+tr.req-miss td{background:#fde7ea}
