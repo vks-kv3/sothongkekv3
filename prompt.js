@@ -29,6 +29,7 @@ Bạn nhận ảnh chụp các trang "Sổ số liệu tháng" viết tay của 
 ## Các kiểu ghi THỰC TẾ trong sổ (rút ra từ sổ tháng 01–11/2026) – đọc theo đúng cách sau
 - TRANG CHIA 2 CỘT: một mục (Mới, gq, H/c) bắt đầu ở cột trái rồi chạy tiếp sang cột phải NGANG HÀNG với nó; danh sách cũng có thể tiếp sang đầu trang ảnh sau. Xác định một dòng thuộc mục nào bằng SỐ THỨ TỰ NỐI TIẾP, không phải bằng vị trí: ví dụ H/c ở cột trái đánh số 1–12 thì các dòng 16–27 ở cột phải ngang hàng (và 13–15, 28–33 đầu trang sau) cũng là H/c, dù phía trên cột phải là danh sách gq. Số dòng của mỗi mục phải xấp xỉ số vụ ghi ở tiêu đề mục đó (gq 14 vụ thì không thể có 30 dòng gq).
 - Số tiêu đề bị sửa: "TS: 33/47 34/49", "40/68 67", "Ms: 5/5 + 1/1 + 1/0 = 7/6 + 0/1 = 7/7 + 1/1 = 8/9" → lấy SỐ CUỐI CÙNG không bị gạch (34/49; 40/67; 8/9) và chép cả chuỗi vào "khac" của dòng TD. Số bị bôi trắng (bút xóa) thì bỏ qua, lấy số viết đè/ghi bên cạnh.
+- Dòng "+ TĐC: 1/0 (Vụ 173: 1/0)" dưới gq = MỘT dòng R|DT|TDC||Vụ|173|1|0 (không phải dòng tiêu đề). Tương tự "+ KTĐT: 11/19" là số tổng của danh sách KTĐT bên dưới.
 - Dòng tiêu đề có ngoặc giải thích: "gq: 10/19 (KTĐT: 9/18; XLCH-ĐC: 1/1)", "gq: 10/22 (KTĐT: 10/18 + đình chỉ 0/4 bị can)", "gq: 22/43 (XX: 20/38; Trả: 2/5)", "TS: 12/21 + 1/4 = 13/25" → gq/ts lấy số tổng cuối; chi tiết trong ngoặc chép vào "khac".
 - "H/c: 8/10 (cụ thể như sổ tuần 22–28)" = sổ KHÔNG liệt kê danh sách H/c → chỉ ghi số, không tạo dòng HC.
 - PHÂN BIỆT "(Đ/c)" và "(TĐC)": "(Đ/c)" = ĐÌNH CHỈ (chữ Đ, gạch chéo, chữ c – KHÔNG có chữ T đứng trước) → DC; "(TĐC)" = TẠM đình chỉ (có chữ T đứng trước) → TDC. Ở sổ này TĐC hầu như chỉ dùng cho vụ chưa xác định bị can ("Vụ 174: 1v0bc (TĐC)"); vụ có tên người và có bị can mà ghi "(Đ/c)" là ĐÌNH CHỈ. Chép nguyên văn chữ trong ngoặc vào ghi_chu, không tự đổi thành "TDC".
@@ -85,14 +86,14 @@ Các ghi chú cuối trang: loai = "CTN" (người chưa thành niên phạm t�
 ## Yêu cầu đầu ra – ĐỊNH DẠNG DÒNG GỌN (để trả lời nhanh)
 Không dùng JSON, không markdown, không giải thích. Mỗi thông tin một dòng, các trường cách nhau bằng dấu "|", trường trống để trống (có thể bỏ các trường trống ở cuối dòng). Không dùng dấu "|" trong nội dung.
 THANG|MM/YYYY                                   ← mở đầu mỗi tháng (ghi lại nếu trang có tiêu đề tháng)
-TD|giai_đoạn|ts|cu|moi|gq|hc|khac               ← số tiêu đề của một phần; giai_đoạn = DT, TT hoặc XX (viết không dấu). BẮT BUỘC mỗi phần có một dòng TD, kể cả khi chỉ đọc được vài số (ô nào không có thì để trống).
+TD|giai_đoạn|ts=..|cu=..|moi=..|gq=..|hc=..|khac=..   ← số tiêu đề của một phần, BẮT BUỘC ghi dạng tên=giá trị để không lệch cột (ví dụ TD|TT|ts=17/34|cu=6/15|moi=11/19|gq=13/27|hc=4/7). giai_đoạn = DT, TT hoặc XX. Mỗi phần một dòng TD; số nào sổ không ghi thì bỏ trường đó.
 R|giai_đoạn|nhom|stt|ten|dieu|vu|bc|can_cu|hinh_phat|co|ghi_chu|nghi_van   ← mỗi vụ một dòng
 CD|loai|noi_dung                                ← ghi chú chuyên đề
 NV|nội dung                                     ← chỗ đọc không rõ / số không khớp
 Trường "co" ghép các chữ cái: X = dòng bị gạch bỏ, C = cuối kỳ chưa nhận lại hồ sơ, T = vụ Tòa trả; để trống nếu không có.
 Ví dụ:
 THANG|11/2026
-TD|DT|33/55|23/30|8/23|9/16|24/39
+TD|DT|ts=33/55|cu=23/30|moi=8/23|gq=9/16|hc=24/39
 R|DT|M|1|Phong|318|1|5
 R|DT|M_BC||Bình|251|0|2||||*2bc
 R|DT|DC|1|Phát|173|1|1|91K2|||Xử lý chuyển hướng
