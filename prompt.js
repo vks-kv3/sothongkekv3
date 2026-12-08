@@ -17,6 +17,23 @@ Bạn nhận ảnh chụp các trang "Sổ số liệu tháng" viết tay của 
 - Tự kiểm tra trước khi trả lời: cộng các dòng của từng mục (Mới, gq, H/c…) phải bằng số tiêu đề sổ ghi. Nếu lệch, nhìn lại các chữ số 7/2/1/4/9 của từng dòng; nếu vẫn lệch thì giữ cách đọc tốt nhất và ghi một dòng NV nêu mục bị lệch.
 - Một vụ thường xuất hiện ở nhiều danh sách (đề nghị truy tố ở Điều tra = Mới ở Truy tố; truy tố = Mới ở Xét xử) với CÙNG số bị can – dùng điều này để đọc cho đúng.
 
+## Các kiểu ghi THỰC TẾ trong sổ (rút ra từ sổ tháng 01–11/2026) – đọc theo đúng cách sau
+- Số tiêu đề bị sửa: "TS: 33/47 34/49", "40/68 67", "Ms: 5/5 + 1/1 + 1/0 = 7/6 + 0/1 = 7/7 + 1/1 = 8/9" → lấy SỐ CUỐI CÙNG không bị gạch (34/49; 40/67; 8/9) và chép cả chuỗi vào "khac" của dòng TD. Số bị bôi trắng (bút xóa) thì bỏ qua, lấy số viết đè/ghi bên cạnh.
+- Dòng tiêu đề có ngoặc giải thích: "gq: 10/19 (KTĐT: 9/18; XLCH-ĐC: 1/1)", "gq: 10/22 (KTĐT: 10/18 + đình chỉ 0/4 bị can)", "gq: 22/43 (XX: 20/38; Trả: 2/5)", "TS: 12/21 + 1/4 = 13/25" → gq/ts lấy số tổng cuối; chi tiết trong ngoặc chép vào "khac".
+- "H/c: 8/10 (cụ thể như sổ tuần 22–28)" = sổ KHÔNG liệt kê danh sách H/c → chỉ ghi số, không tạo dòng HC.
+- Ngoặc nhọn "{" hoặc chữ "KTĐT" viết dọc bên lề trái ôm một nhóm dòng trong mục gq = các dòng đó là KTDT; dòng gq nằm ngoài ngoặc có ghi chú riêng thì xếp theo ghi chú: "(TĐC)", "theo điểm a K1 Đ229" → TDC; "(ĐC)", "Đình chỉ:", "Xử lý chuyển hướng", "XLCH", "đ.a K1 Đ230" → DC (can_cu "91K2" nếu là chuyển hướng); "(Chuyển tỉnh)", "Chuyển đi" → CDI.
+- Vụ một phần bị can được đình chỉ: "Long 318 (1/9) có 4bc xử lý chuyển hướng đình chỉ, còn 1/5 KTĐT" → 2 dòng: R|DT|DC||Long|318|0|4|91K2 và R|DT|KTDT||Long|318|1|5.
+- Dòng bắt đầu bằng "*": "*5bc (215)", "*3bc 318", "*1bc 201 (Đtc Tân)", "*2bc (Bình 251)" → M_BC, vu = 0, bc = số bị can, ten = tên trong ngoặc nếu có, dieu = số điều.
+- "P/hồi 1v1bc (Tuấn 173)", "+ Phục hồi: 2/2" kèm danh sách → PH (không gộp vào M). "* Nhập Tuấn 173 – Tuấn 138" → NHAP 1/0. "+ Tách: 02 vụ {Nam – Linh 260; Siu – Bằng 255}" → TACH, mỗi cặp một dòng vu = 1, bc = 0.
+- Trong phần Điều tra, dòng "+ Trả h/s: 1v2bc (Sơn 173)" hoặc các vụ trong danh sách Mới có ngoặc "} Trả h/s" → DTBS, KHÔNG phải M (sổ thường cộng luôn vào số Mới – vẫn tách ra).
+- Trong phần Xét xử: "+ Tỉnh chuyển về: 2/3" kèm danh sách → mỗi vụ một dòng TC (vu = 1, KHÔNG để vu = 0). Vụ có "(Trả)" trong danh sách gq → TA_TRA. Nếu cùng tháng vụ đó được VKS truy tố lại và Tòa nhận lại (sổ ghi ở phần Truy tố "+ Trả: …" và "Trả h/s XX: 1/1") thì ở Xét xử thêm một dòng DTBS cho vụ đó và đặt cờ TA_TRA không có C.
+- Hình phạt ghi trong ngoặc sau vụ ở danh sách gq Xét xử: "(4 tháng tù)" → 4th tù; "(8,5 năm)" → 8n6th tù; "(16 tháng treo)" → 16th treo; "(30 tháng tù)", "(18 tháng tù)"; "(Phạt tiền cả hai)" → PT ?tr; PT ?tr. Hình phạt có thể nằm ở lề phải, nối bằng mũi tên tới vụ.
+- Danh sách có thể tràn ra LỀ TRÁI hoặc sang cột phải/trang sau (ví dụ "18. Ngọc 260, 19. Thắng 174 …" viết dọc bên lề) – đó vẫn là phần tiếp của danh sách đang ghi, chép đủ theo số thứ tự.
+- Số thứ tự nhảy cóc (1,2,3,4 rồi 8,9) hoặc ghi "12., 13." ở cuối là dòng bổ sung sau – vẫn chép. Dòng có ghi chú "chuyển tháng 6", "tháng sau", "chưa vào sổ" → vẫn chép nhưng thêm ghi_chu "chuyển tháng sau" và cờ X (không tính tháng này).
+- Vụ chưa xác định bị can ghi "Vụ 173: 1/0" – ten = "Vụ". Chuỗi lạ như "1/01", "1101" thường là "1/0" có dấu tích phía sau → ghi 1/0 và nghi_van.
+- Hai chữ "Ms" và "Mới" như nhau; "TS" đôi khi viết "BS" hoặc "TJ"; "gq" có thể viết "gq'" hay "99'" (là gq). "XX" = Xét xử.
+- Ghi chú đỏ cuối phần: "Hoạt động: gia hạn điều tra 01 vụ; XX 03 phiên tòa lưu động + rút KN", "Tổ chức 02 phiên tòa RKN (Ngọc 260; Sơn 249)", "Xác định án trọng điểm: 1/1", "Người chưa thành niên phạm tội: 01 b/can tội 173 (16 tuổi)", "Ban hành 03 kiến nghị" → mỗi ý một dòng CD (GH, PTRKN, TD, CTN, KN…).
+
 ## Phân nhóm (trường "nhom") – BẮT BUỘC chọn đúng theo giai đoạn
 Giai đoạn ĐIỀU TRA ("DT"):
 - M: vụ mới khởi tố (mục Ms/Mới).

@@ -807,7 +807,15 @@ function checks(m, r) {
     const moiSo = vb(td.moi);
     if (moiSo && x.L.some(isIn("M", "M_BC"))) {
       const lst = sum(x.L, isIn("M", "M_BC"));
-      if (lst.v !== moiSo.v || lst.b !== moiSo.b) out.push({ ok: false, st: k, msg: `${name} – danh sách Mới cộng được <b>${fmt(lst.v, lst.b)}</b>, sổ ghi Mới <b>${fmt(moiSo.v, moiSo.b)}</b> – có thể AI chép trùng/thiếu một dòng, hoặc dòng bị gạch chưa đánh dấu "Gạch".` });
+      // sổ hay cộng luôn trả hồ sơ / phục hồi / tách / tỉnh chuyển về vào số "Mới"
+      const extras = ["DTBS", "PH", "TACH", "TC", "HL", "DTBS_TA"].filter(c => x.L.some(isIn(c)));
+      let gop = null;
+      for (let mask = 1; mask < (1 << extras.length) && !gop; mask++) {
+        const cs = extras.filter((_, i) => mask & (1 << i)), t = sum(x.L, isIn("M", "M_BC", ...cs));
+        if (t.v === moiSo.v && t.b === moiSo.b) gop = cs;
+      }
+      if (gop && (lst.v !== moiSo.v || lst.b !== moiSo.b)) out.push({ ok: "warn", st: k, msg: `${name}: số Mới sổ ghi <b>${fmt(moiSo.v, moiSo.b)}</b> đã gộp cả ${gop.map(c => CODE[c]).join(", ")}; phần mềm tách riêng nên Mới đúng là <b>${fmt(lst.v, lst.b)}</b> – không phải lỗi đọc.` });
+      else if (lst.v !== moiSo.v || lst.b !== moiSo.b) out.push({ ok: false, st: k, msg: `${name} – danh sách Mới cộng được <b>${fmt(lst.v, lst.b)}</b>, sổ ghi Mới <b>${fmt(moiSo.v, moiSo.b)}</b> – có thể AI chép trùng/thiếu một dòng, hoặc dòng bị gạch chưa đánh dấu "Gạch".` });
     }
     if (!x.cuSuyRa) cmp(`${name} – TS`, td.ts, x.ts);
     if (k !== "XX") {
@@ -840,6 +848,37 @@ function checks(m, r) {
       }
     });
   });
+  // vụ chuyển giai đoạn phải có mặt ở danh sách giai đoạn sau (sổ hay quên ghi một vụ ở một bên)
+  const names = L => L.map(x => `${esc(x.ten)} ${esc(x.dieu)} ${fmt(x.vu, x.bc)}`).join("; ");
+  const flow = [
+    [r.DT.L.filter(isIn("KTDT", "KTDT_L")), "Điều tra đề nghị truy tố", r.TT.L.filter(isIn("M", "HL")), "Truy tố – mới/hoàn lại", "TT", [r.TT.moiSo]],
+    [r.TT.L.filter(isIn("TT", "TT_L", "TT_TC")), "Truy tố đã truy tố", r.XX.L.filter(isIn("M", "TC", "DTBS")), "Xét xử – mới/nhận lại", "XX", [r.XX.moiSo]],
+  ];
+  flow.forEach(([A, an, B, bn, st]) => {
+    if (!A.length || !B.length) return;
+    const ka = new Set(A.map(key)), kb = new Set(B.map(key));
+    const thieuB = A.filter(a => !kb.has(key(a))), thieuA = B.filter(b => !ka.has(key(b)) && b.nhom !== "TC");
+    if (thieuB.length) out.push({ ok: false, st, msg: `${an} có nhưng ${bn} không có: <b>${names(thieuB)}</b> – sổ (hoặc AI) bỏ sót vụ ở danh sách sau; nếu bỏ sót thì số Mới/H/c của ${bn.split(" –")[0]} trong phần mềm sẽ lệch.` });
+    if (thieuA.length) out.push({ ok: "warn", st, msg: `${bn} có nhưng ${an} tháng này không có: <b>${names(thieuA)}</b> – kiểm tra vụ này chuyển sang từ tháng trước hay sổ quên ghi ở phần trước.` });
+  });
+  { // tổng số truy tố phải bằng số Tòa nhận (mới + ĐTBS nhận lại, không kể tỉnh chuyển về)
+    const tt = r.TT.tt, nhan = sum(r.XX.L, isIn("M", "DTBS"));
+    if ((tt.v || tt.b) && r.XX.L.some(isIn("M", "DTBS")) && (tt.v !== nhan.v || tt.b !== nhan.b))
+      out.push({ ok: false, st: "XX", msg: `Truy tố ${fmt(tt.v, tt.b)} nhưng Xét xử nhận mới + nhận lại sau ĐTBS chỉ ${fmt(nhan.v, nhan.b)} (Biểu 03 dòng 9/12 + 3/7). Hay gặp: vụ Tòa trả rồi truy tố lại trong cùng tháng mà quên ghi phần Tòa nhận lại.` });
+  }
+  r.XX.L.filter(isIn("TC")).forEach(x => { if (!x.vu && x.bc) out.push({ ok: false, st: "XX", msg: `Tỉnh chuyển về <b>${esc(x.ten)} ${esc(x.dieu)}</b> ghi 0 vụ/${x.bc} bị can – dòng 10/13 Biểu 03 phải có số vụ (1).` }); });
+  r.XX.L.filter(isIn("TA_TRA")).forEach(x => {
+    const lai = r.TT.L.some(y => key(y) === key(x) && /TT/.test(y.nhom)), nhan = r.XX.L.some(y => key(y) === key(x) && y.nhom === "DTBS");
+    if (lai && !nhan) out.push({ ok: false, st: "XX", msg: `Vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b>: Tòa trả rồi VKS truy tố lại ngay trong tháng – phần Xét xử cần thêm dòng ĐTBS (Tòa nhận lại, Biểu 03 dòng 3/7) và Biểu 10 cột Tòa trả vẫn phải ghi vụ này.` });
+  });
+  { // Biểu 04 phải đủ bị cáo theo từng điều như Biểu 03/10
+    const by = {}; r.XX.L.filter(isIn("XX")).forEach(x => { const d = x.dieu || "?"; (by[d] ||= [0, 0]); by[d][0] += x.bc; by[d][1] += parsePenalties(x.hinh_phat).filter(p => p.main).length; });
+    const thieu = Object.entries(by).filter(([, [a, b]]) => b < a);
+    if (thieu.length) out.push({ ok: false, st: "XX", msg: `Biểu 04 sẽ thiếu bị cáo ở: ${thieu.map(([d, [a, b]]) => `Điều ${esc(d)} (${b}/${a} có hình phạt)`).join(", ")} – Biểu 03, Biểu 10 vẫn đếm đủ nên tổng Biểu 04 sẽ lệch. Bổ sung hình phạt trước khi nhập.` });
+  }
+  { // phục hồi: số bị can theo danh sách, không chuyển sang Mới
+    const ph = r.DT.ph; if (ph.v && ph.b < ph.v) out.push({ ok: "warn", st: "DT", msg: `Phục hồi ${fmt(ph.v, ph.b)}: ít bị can hơn số vụ – kiểm tra lại; bị can của vụ phục hồi nhập dòng 69, không nhập vào dòng 72 (Mới).` });
+  }
   // cảnh báo theo quy ước
   if (r.DT.cdi.v || r.DT.tdc.v) out.push({ ok: true, msg: `Điều tra: chuyển đi ${fmt(r.DT.cdi.v, r.DT.cdi.b)} và TĐC ${fmt(r.DT.tdc.v, r.DT.tdc.b)} đã được tách khỏi gq (dòng 75/76, 134/141).` });
   if (r.TT.tra.v) out.push({ ok: true, msg: `Truy tố: ${fmt(r.TT.tra.v, r.TT.tra.b)} trả hồ sơ ĐTBS KHÔNG tính vào gq; ${fmt(r.TT.traChua.v, r.TT.traChua.b)} chưa nhận lại → dòng 278/279.` });
