@@ -796,6 +796,12 @@ function checks(m, r) {
     k = kk;
     const x = r[k], td = g[k].tieu_de;
     x.notes.forEach(t => out.push({ ok: /Không đọc được/.test(t) ? "warn" : true, msg: `${name}: ${t}${/Cũ/.test(t) ? " – nên nhập đúng số ở ô Cũ" : ""}.` }));
+    { const cuSo = vb(td.cu), tsSo = vb(td.ts);
+      if (cuSo && tsSo && !x.cuSuyRa) {
+        const need = { v: tsSo.v - x.inc.v + x.dec.v, b: tsSo.b - x.inc.b + x.dec.b };
+        if ((need.v !== cuSo.v || need.b !== cuSo.b) && need.v >= 0 && need.b >= 0)
+          out.push({ ok: false, st: k, msg: `${name}: theo TS sổ ghi ${fmt(tsSo.v, tsSo.b)} và các mục tăng/giảm thì Cũ phải là <b>${fmt(need.v, need.b)}</b>, nhưng đang đọc được <b>${fmt(cuSo.v, cuSo.b)}</b> – kiểm tra lại số Cũ (hay gặp: 7 đọc thành 2 hoặc 1) hoặc mục Mới.` });
+      } }
     if (!vb(td.cu) && !vb(td.ts) && !x.cuSuyRa) out.push({ ok: false, st: k, msg: `${name}: chưa có số "Cũ" và "TS" – nhập ở ô Cũ để tính tổng thụ lý.` });
     // danh sách Mới so với số Mới sổ ghi
     const moiSo = vb(td.moi);
@@ -821,6 +827,9 @@ function checks(m, r) {
   const pairs = [
     [r.DT.L.filter(isIn("KTDT", "KTDT_L")), "Điều tra – đề nghị truy tố", r.TT.L.filter(isIn("M", "HL")), "Truy tố – mới", "TT"],
     [r.TT.L.filter(isIn("TT", "TT_L", "TT_TC")), "Truy tố – đã truy tố", r.XX.L.filter(isIn("M", "TC", "DTBS")), "Xét xử – mới", "XX"],
+    [r.DT.L.filter(isIn("M")), "Điều tra – mới", r.DT.L.filter(isIn("HC")), "Điều tra – H/c", "DT"],
+    [r.TT.L.filter(isIn("M", "HL", "DTBS_TA")), "Truy tố – mới", r.TT.L.filter(isIn("HC")), "Truy tố – H/c", "TT"],
+    [r.XX.L.filter(isIn("M", "TC", "DTBS")), "Xét xử – mới", r.XX.L.filter(isIn("HC")), "Xét xử – H/c", "XX"],
   ];
   pairs.forEach(([A, an, B, bn, st]) => {
     A.forEach(a => {
