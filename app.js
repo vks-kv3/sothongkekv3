@@ -628,8 +628,8 @@ function repairDcNote(g) {
     if (!["KTDT", "KTDT_L", "HC", "M", "KHAC", "TT", "XX"].includes(x.nhom)) return;
     const t = deAcc(`${x.ghi_chu} ${x.can_cu} ${x.stt}`).toUpperCase();
     let to = null;
-    if (/\bTDC\b|TAM DINH CHI|229/.test(t)) to = "TDC";
-    else if (/\bDC\b|DINH CHI|XLCH|CHUYEN HUONG|230|155|157|91K2/.test(t)) to = "DC";
+    if (/\bT\.?\s*D\s*[\/.]?\s*C\b|TAM DINH CHI|229/.test(t)) to = "TDC";
+    else if (/\bD\s*[\/.]?\s*C\b|DINH CHI|XLCH|CHUYEN HUONG|230|155|157|91K2/.test(t)) to = "DC";
     if (to && to !== x.nhom) { x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Tự chuyển từ ${CODE[x.nhom]} sang ${CODE[to]} theo ghi chú "${x.ghi_chu || x.can_cu}"`; x.nhom = to; }
   });
 }
