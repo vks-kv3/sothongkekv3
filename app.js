@@ -540,6 +540,7 @@ function normalize(j) {
       repairDieu(g);
       repairGqAsMoi(g);
       repairMoiHc(g);
+      repairDcNote(g);
       return g;
     });
     m.chuyen_de = m.chuyen_de || [];
@@ -619,6 +620,17 @@ function repairMoiHc(g) {
     const h = H.filter(b => k(b) === k(a)); if (h.length !== 1 || h[0].bc === a.bc) return;
     const t = tot(), nb = t.b - a.bc + h[0].bc;
     if (nb === moiSo.b) { a.nghi_van = (a.nghi_van ? a.nghi_van + "; " : "") + `Tự sửa ${a.vu}/${a.bc} → ${a.vu}/${h[0].bc} theo danh sách H/c (khớp số Mới sổ ghi)`; a.bc = h[0].bc; }
+  });
+}
+// Dòng có ghi chú "(ĐC)", "đình chỉ", "XLCH", "(TĐC)" mà AI để nhóm khác → sửa nhóm cho đúng
+function repairDcNote(g) {
+  g.muc.forEach(x => {
+    if (!["KTDT", "KTDT_L", "HC", "M", "KHAC", "TT", "XX"].includes(x.nhom)) return;
+    const t = deAcc(`${x.ghi_chu} ${x.can_cu} ${x.stt}`).toUpperCase();
+    let to = null;
+    if (/\bTDC\b|TAM DINH CHI|229/.test(t)) to = "TDC";
+    else if (/\bDC\b|DINH CHI|XLCH|CHUYEN HUONG|230|155|157|91K2/.test(t)) to = "DC";
+    if (to && to !== x.nhom) { x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Tự chuyển từ ${CODE[x.nhom]} sang ${CODE[to]} theo ghi chú "${x.ghi_chu || x.can_cu}"`; x.nhom = to; }
   });
 }
 const toInt = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
@@ -974,6 +986,11 @@ function checks(m, r) {
   { // phục hồi: số bị can theo danh sách, không chuyển sang Mới
     const ph = r.DT.ph; if (ph.v && ph.b < ph.v) out.push({ ok: "warn", st: "DT", msg: `Phục hồi ${fmt(ph.v, ph.b)}: ít bị can hơn số vụ – kiểm tra lại; bị can của vụ phục hồi nhập dòng 69, không nhập vào dòng 72 (Mới).` });
   }
+  [["DT", "Điều tra", ["KTDT", "KTDT_L"]], ["TT", "Truy tố", ["TT", "TT_L", "TT_TC"]]].forEach(([st, name, main]) => {
+    const gs = vb(g[st].tieu_de.gq), R = r[st]; if (!gs) return;
+    const chinh = sum(R.L, isIn(...main)), du = { v: gs.v - chinh.v - R.tdc.v - (R.cdi?.v || 0), b: gs.b - chinh.b - R.tdc.b - (R.cdi?.b || 0) };
+    if (!R.dc.v && (du.v > 0 || du.b > 0)) out.push({ ok: false, st, msg: `${name}: sổ ghi gq ${fmt(gs.v, gs.b)} nhưng danh sách chỉ có ${fmt(chinh.v, chinh.b)}${R.tdc.v ? ` + TĐC ${fmt(R.tdc.v, R.tdc.b)}` : ""} và chưa có dòng đình chỉ – còn thiếu ${fmt(du.v, du.b)}, thường là vụ đình chỉ (ghi "(ĐC)" bên cạnh). Đổi nhóm dòng đó thành ĐC để dòng 100/117 không bị 0/0.` });
+  });
   r.DT.L.filter(isIn("NHAP")).forEach(x => { if (!x.bc) out.push({ ok: false, st: "DT", msg: `Nhập vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b> đang ghi ${fmt(x.vu, x.bc)} – phần mềm trừ cả bị can của vụ bị nhập (dòng 61/68 thường là 1/1). Sửa số bị can cho đúng.` }); });
   // cảnh báo theo quy ước
   if (r.DT.cdi.v || r.DT.tdc.v) out.push({ ok: true, msg: `Điều tra: chuyển đi ${fmt(r.DT.cdi.v, r.DT.cdi.b)} và TĐC ${fmt(r.DT.tdc.v, r.DT.tdc.b)} đã được tách khỏi gq (dòng 75/76, 134/141).` });
