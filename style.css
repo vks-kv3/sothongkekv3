@@ -95,3 +95,4 @@ label.req input{border:2px solid #b00020}
 label.req.empty input{background:#fde7ea}
 tr.req-line td{color:#b00020;font-weight:600}
 tr.req-miss td{background:#fde7ea}
+select.req-sel{border:2px solid #b00020;background:#fde7ea;color:#b00020}

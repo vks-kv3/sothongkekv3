@@ -541,6 +541,7 @@ function normalize(j) {
       repairGqAsMoi(g);
       repairMoiHc(g);
       repairDcNote(g);
+      g.muc.forEach(x => { if (x.nhom === "DC") { const c = normCanCu(x.can_cu || x.ghi_chu); if (c) x.can_cu = c; } });
       fixTdcToDc(g);
       return g;
     });
@@ -828,8 +829,9 @@ function renderAll() {
   $("#monthLabel").textContent = "Tháng " + (m.thang || "?");
   $("#warnings").innerHTML = m.nghi_van_chung.length ? `<div class="chk-bad"><b>AI lưu ý:</b><br>${m.nghi_van_chung.map(esc).join("<br>")}</div>` : "";
   checks(m, compute(m));   // đánh dấu trước các dòng nghi đọc sai để tô vàng
-  $("#stages").innerHTML = m.giai_doan.map((g, gi) => stageHtml(g, gi)).join("") + chuyenDeHtml(m);
+  $("#stages").innerHTML = m.giai_doan.map((g, gi) => stageHtml(g, gi)).join("") + chuyenDeHtml(m) + hoatDongHtml(m);
   bindEditors();
+  bindHoatDong();
   recalc();
 }
 function stageHtml(g, gi) {
@@ -843,7 +845,7 @@ function stageHtml(g, gi) {
       <td class="w-n"><input data-f="dieu" value="${esc(x.dieu)}"></td>
       <td class="w-n"><input data-f="vu" type="number" min="0" value="${x.vu}"></td>
       <td class="w-n"><input data-f="bc" type="number" min="0" value="${x.bc}"></td>
-      <td><input data-f="can_cu" value="${esc(x.can_cu)}" placeholder="${g.ma === "XX" ? "" : "căn cứ / lý do"}"></td>
+      <td>${x.nhom === "DC" && g.ma !== "XX" ? `<select data-f="can_cu" class="${normCanCu(x.can_cu) ? "" : "req-sel"}" title="Căn cứ đình chỉ – bắt buộc"><option value="">— chọn căn cứ (bắt buộc) —</option>${DC_CC.map(c => `<option value="${c[0]}" ${normCanCu(x.can_cu) === c[0] ? "selected" : ""}>${c[1]} (dòng ${c[2]})</option>`).join("")}</select>` : `<input data-f="can_cu" value="${esc(x.can_cu)}" placeholder="${g.ma === "XX" ? "" : "căn cứ / lý do"}">`}</td>
       <td>${g.ma === "XX" ? `<input data-f="hinh_phat" value="${esc(x.hinh_phat)}" placeholder="12th CTKGG; 18th treo +PT 10tr">` : ""}
           ${["TRA_DT","TA_TRA"].includes(x.nhom) ? `<label title="Cuối tháng chưa nhận lại hồ sơ"><input type="checkbox" data-f="chua_nhan_lai" ${x.chua_nhan_lai ? "checked" : ""}> chưa nhận lại</label>` : ""}
           ${x.nhom === "TRA_DT" ? `<label><input type="checkbox" data-f="toa_tra" ${x.toa_tra ? "checked" : ""}> vụ Tòa trả</label>` : ""}</td>
@@ -899,7 +901,7 @@ function bindEditors() {
         else if (f === "ghi_chu") { x.ghi_chu = inp.value; x.nghi_van = ""; }
         else x[f] = inp.value;
         if (f === "nhom" && ["TRA_DT", "TA_TRA"].includes(x.nhom)) x.chua_nhan_lai = true;
-        if (f === "nhom" || f === "gach_bo") { renderAll(); return; }
+        if (f === "nhom" || f === "gach_bo" || (f === "can_cu" && x.nhom === "DC")) { renderAll(); return; }
         recalc();
       };
     });
@@ -1033,6 +1035,7 @@ function checks(m, r) {
     if (!R.dc.v && (du.v > 0 || du.b > 0)) out.push({ ok: false, st, msg: `${name}: sổ ghi gq ${fmt(gs.v, gs.b)} nhưng danh sách chỉ có ${fmt(chinh.v, chinh.b)}${R.tdc.v ? ` + TĐC ${fmt(R.tdc.v, R.tdc.b)}` : ""} và chưa có dòng đình chỉ – còn thiếu ${fmt(du.v, du.b)}, thường là vụ đình chỉ (ghi "(ĐC)" bên cạnh). Đổi nhóm dòng đó thành ĐC để dòng 100/117 không bị 0/0.` });
   });
   ["DT", "TT", "XX"].forEach(ma => { if (!vb(g[ma].tieu_de.tdc_ck)) { const gy = goiYTdcCk(m, ma); out.push({ ok: false, st: ma, msg: `<b style="color:#b00020">Chưa nhập TĐC cuối kỳ</b> ${STAGES[ma]} (dòng ${TDC_CK[ma][0]}) – bắt buộc${gy ? `, gợi ý ${fmt(gy.v, gy.b)}` : ""}. Nhập ở ô màu đỏ đầu phần ${STAGES[ma]}.` }); } });
+  hdChecks(m, r, out);
   r.DT.L.filter(isIn("NHAP")).forEach(x => { if (!x.bc) out.push({ ok: false, st: "DT", msg: `Nhập vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b> đang ghi ${fmt(x.vu, x.bc)} – phần mềm trừ cả bị can của vụ bị nhập (dòng 61/68 thường là 1/1). Sửa số bị can cho đúng.` }); });
   // cảnh báo theo quy ước
   if (r.DT.cdi.v || r.DT.tdc.v) out.push({ ok: true, msg: `Điều tra: chuyển đi ${fmt(r.DT.cdi.v, r.DT.cdi.b)} và TĐC ${fmt(r.DT.tdc.v, r.DT.tdc.b)} đã được tách khỏi gq (dòng 75/76, 134/141).` });
@@ -1044,6 +1047,123 @@ function checks(m, r) {
   const dc91 = [...r.DT.L, ...r.TT.L].filter(x => x.nhom === "DC" && /91/.test(x.can_cu));
   if (dc91.length && !m.chuyen_de.some(c => /CTN|CH/i.test(c.loai))) out.push({ ok: false, msg: `Có đình chỉ K2 Đ91 (xử lý chuyển hướng) nhưng chưa ghi chú CTN/CH – nhớ đưa vào Biểu 13 và 13.2 (ghi biện pháp).` });
   return out;
+}
+
+/* ---------------- Căn cứ đình chỉ (Biểu 02 dòng 102–115 / 119–132) ---------------- */
+const DC_CC = [
+  ["155K2", "K2 Đ155 BLTTHS – bị hại rút yêu cầu", "102/119"],
+  ["157K12", "K1,2 Đ157 – không có sự việc / không cấu thành tội phạm", "103/120"],
+  ["157K3", "K3 Đ157 – chưa đến tuổi chịu TNHS", "104/121"],
+  ["157K5", "K5 Đ157 – hết thời hiệu truy cứu TNHS", "105/122"],
+  ["157K7", "K7 Đ157 – bị can chết", "106/123"],
+  ["TAMTHAN", "Bị can mắc bệnh tâm thần", "107/125"],
+  ["230b", "Điểm b K1 Đ230 – hết thời hạn điều tra, không chứng minh được", "108/124"],
+  ["91K2", "K2 Đ91 BLHS – miễn TNHS người dưới 18 (xử lý chuyển hướng)", "109/126"],
+  ["29K1", "K1 Đ29 BLHS – miễn TNHS", "110/127"],
+  ["29K2", "K2 Đ29 BLHS – miễn TNHS", "112/129"],
+  ["29K3", "K3 Đ29 BLHS – miễn TNHS (hòa giải, bị hại đề nghị miễn)", "114/131"],
+  ["SAUTDC", "Đình chỉ sau TĐC – bị can chết / hết thời hiệu, không phục hồi", "115/132"],
+];
+function normCanCu(t) {
+  const s = deAcc(t || "").toUpperCase().replace(/\s+/g, " ");
+  if (!s.trim()) return "";
+  if (DC_CC.some(c => c[0] === s.trim())) return s.trim();
+  if (/TAM THAN/.test(s)) return "TAMTHAN";
+  if (/XLCH|CHUYEN HUONG/.test(s)) return "91K2";
+  const dm = s.match(/(?:D|DIEU|Đ)\s*\.?\s*(155|157|91|29|230)\b|\b(155|157|91|29|230)\s*K/), d = dm && (dm[1] || dm[2]);
+  const km = s.match(/(?:\bK|KHOAN)\s*\.?\s*(\d)(?:\s*,\s*(\d))?|\b(?:155|157|91|29|230)\s*K\s*(\d)/), k = km && (km[1] || km[3]);
+  if (d === "230" || /230\s*B|DIEM B/.test(s)) return "230b";
+  if (d === "155") return "155K2";
+  if (d === "91") return "91K2";
+  if (d === "29" && k) return "29K" + k;
+  if (d === "157" && k) return k === "1" || k === "2" ? "157K12" : "157K" + k;
+  return "";
+}
+/* ---------------- Hoạt động điều tra KSV trực tiếp kiểm sát (dòng 167–181) và gia hạn ---------------- */
+const HD = [
+  ["KNHT", "Khám nghiệm hiện trường", "168", "169"],
+  ["TUTHI", "Khám nghiệm tử thi", "170", "171"],
+  ["DOICHAT", "Đối chất", "172", "173"],
+  ["NHANDANG", "Nhận dạng", "174", "175"],
+  ["GIONGNOI", "Nhận biết giọng nói", "176", "177"],
+  ["KHAMXET", "Khám xét", "178", "179"],
+  ["THUCNGHIEM", "Thực nghiệm điều tra", "180", "181"],
+];
+// Gợi ý theo loại tội phạm của các vụ MỚI khởi tố trong tháng (sửa lại theo thực tế)
+const HD_THEO_DIEU = {
+  KNHT: d => (d >= 123 && d <= 140) || (d >= 168 && d <= 173) || d === 178 || (d >= 260 && d <= 266) || d === 313,
+  TUTHI: d => d >= 123 && d <= 128,
+  KHAMXET: d => (d >= 248 && d <= 256) || (d >= 304 && d <= 306) || d === 321 || d === 322,
+};
+function goiYHoatDong(m) {
+  const g = m.giai_doan.find(x => x.ma === "DT"), M = g.muc.filter(x => x.nhom === "M" && !x.gach_bo && x.vu);
+  const o = {}, ds = {};
+  HD.forEach(([k]) => { o[k] = 0; ds[k] = []; });
+  M.forEach(x => { const d = parseInt(x.dieu, 10); Object.entries(HD_THEO_DIEU).forEach(([k, f]) => { if (f(d)) { o[k]++; ds[k].push(`${x.ten} ${x.dieu}`); } }); });
+  const tnGt = M.filter(x => parseInt(x.dieu, 10) === 260).map(x => `${x.ten} 260`);
+  return { o, ds, tnGt };
+}
+function ensureHd(m) {
+  if (!m.hoat_dong) {
+    const { o } = goiYHoatDong(m);
+    m.hoat_dong = Object.fromEntries(HD.map(([k]) => [k, { so: o[k], kt: 0 }]));
+    m.hd_xac_nhan = false;
+  }
+  if (!m.gia_han) {
+    const gh = (m.chuyen_de || []).filter(c => /GH/i.test(c.loai) || /gia h[aạ]n/i.test(c.noi_dung)).map(c => c.noi_dung).join(" ");
+    const n = (gh.match(/gia h[aạ]n\s*(?:th[oờ]i h[aạ]n\s*)?đi[eề]u tra\s*:?\s*0*(\d+)/i) || [])[1], t = (gh.match(/gia h[aạ]n\s*(?:th[oờ]i h[aạ]n\s*)?truy t[oố]\s*:?\s*0*(\d+)/i) || [])[1];
+    m.gia_han = { l1: "", l2: "", l3: "", tt: "", goiY: { l1: n ? +n : null, tt: t ? +t : null } };
+  }
+}
+const numOrNull = v => (v === "" || v === null || v === undefined || isNaN(+v)) ? null : +v;
+function hdTotal(m) { return HD.reduce((a, [k]) => a + (+m.hoat_dong[k].so || 0), 0); }
+function hoatDongHtml(m) {
+  ensureHd(m);
+  const { o, ds, tnGt } = goiYHoatDong(m), H = m.hoat_dong, G = m.gia_han;
+  const rows = HD.map(([k, ten, a, b]) => `<tr><td>${ten}</td><td class="n">${a}</td><td class="w-n"><input type="number" min="0" data-hd="${k}" data-hf="so" value="${H[k].so}"></td>
+      <td class="n">${b}</td><td class="w-n"><input type="number" min="0" data-hd="${k}" data-hf="kt" value="${H[k].kt}"></td>
+      <td class="status">${o[k] ? `gợi ý ${o[k]} (${esc(ds[k].join(", "))})` : ""}</td></tr>`).join("");
+  const ghIn = (k, ma, ten) => `<label class="req ${numOrNull(G[k]) === null ? "empty" : ""}">${ten} <b>*</b> (dòng ${ma}) <input type="number" min="0" data-gh="${k}" value="${G[k] ?? ""}" placeholder="${G.goiY?.[k] != null ? "gợi ý " + G.goiY[k] : "số vụ"}"></label>`;
+  return `<div class="stage"><h3>5. Hoạt động điều tra & gia hạn <span style="color:#b00020">bắt buộc kiểm tra</span></h3>
+    <p class="hint">Số lần CQĐT tiến hành hoạt động điều tra mà KSV trực tiếp kiểm sát (Biểu 02 dòng 167 = tổng các dòng dưới). Trang tự điền theo loại tội của các vụ khởi tố mới (trộm cắp, cố ý gây thương tích, giao thông → khám nghiệm hiện trường; giết người, vô ý làm chết người → khám nghiệm tử thi; ma túy, vũ khí, đánh bạc → khám xét) – sửa lại theo thực tế.
+    ${tnGt.length ? `<br><b>Vụ giao thông (Điều 260): ${esc(tnGt.join(", "))}</b> – nếu có người chết thì cộng thêm khám nghiệm tử thi.` : ""}</p>
+    <div class="wide"><table class="ed"><thead><tr><th>Hoạt động</th><th>Dòng</th><th>Số lần</th><th>Dòng</th><th>Tr.đó không tham gia</th><th>Gợi ý theo vụ mới</th></tr></thead><tbody>${rows}
+      <tr><th>Tổng (dòng 167)</th><th class="n">167</th><th class="n" id="hdTong">${hdTotal(m)}</th><th colspan="3"></th></tr></tbody></table></div>
+    <label class="req ${m.hd_xac_nhan ? "" : "empty"}" style="display:inline-block;margin:6px 0"><input type="checkbox" id="hdOk" ${m.hd_xac_nhan ? "checked" : ""}> Đã kiểm tra số hoạt động điều tra <b>*</b></label>
+    <div class="hdr req-row">Gia hạn điều tra (số vụ): ${ghIn("l1", "250", "Lần 1")} ${ghIn("l2", "251", "Lần 2")} ${ghIn("l3", "252", "Lần 3")}</div>
+    <div class="hdr req-row">${ghIn("tt", "351", "Gia hạn thời hạn quyết định truy tố")} <span class="status">Không có thì nhập 0.</span></div>
+  </div>`;
+}
+function bindHoatDong() {
+  const m = M();
+  $$("#stages [data-hd]").forEach(inp => inp.oninput = () => { m.hoat_dong[inp.dataset.hd][inp.dataset.hf] = toInt(inp.value); $("#hdTong").textContent = hdTotal(m); recalc(); });
+  const ok = $("#hdOk"); if (ok) ok.onchange = () => { m.hd_xac_nhan = ok.checked; ok.closest("label").classList.toggle("empty", !ok.checked); recalc(); };
+  $$("#stages [data-gh]").forEach(inp => inp.oninput = () => { m.gia_han[inp.dataset.gh] = inp.value; inp.closest("label").classList.toggle("empty", numOrNull(inp.value) === null); recalc(); });
+}
+function hdLines(m) {
+  ensureHd(m);
+  const H = m.hoat_dong, G = m.gia_han, n = k => numOrNull(G[k]);
+  const ln = (ma, ten, val, req) => ({ ma, ten, val, z: !req && !val, req: req === undefined ? undefined : req });
+  const all = [n("l1"), n("l2"), n("l3")];
+  return [
+    ["— HOẠT ĐỘNG ĐIỀU TRA KSV TRỰC TIẾP KIỂM SÁT —"],
+    ln("167", "Số lần CQĐT tiến hành hoạt động điều tra KSV trực tiếp kiểm sát" + (m.hd_xac_nhan ? "" : " (CHƯA KIỂM TRA)"), hdTotal(m), !m.hd_xac_nhan),
+    ...HD.flatMap(([k, ten, a, b]) => [ln(a, "– " + ten, H[k].so), ln(b, "  Tr.đó: không tham gia", H[k].kt)]),
+    ["— GIA HẠN —"],
+    ln("249", "Số vụ án VKS gia hạn thời hạn điều tra", all.some(x => x === null) ? "chưa nhập" : all.reduce((a, x) => a + x, 0), all.some(x => x === null)),
+    ln("250", "Tr.đó: gia hạn lần 1", n("l1") ?? "chưa nhập", n("l1") === null), ln("251", "– gia hạn lần 2", n("l2") ?? "chưa nhập", n("l2") === null),
+    ln("252", "– gia hạn lần 3", n("l3") ?? "chưa nhập", n("l3") === null),
+    ln("351", "Số vụ án VKS gia hạn thời hạn quyết định việc truy tố", n("tt") ?? "chưa nhập", n("tt") === null),
+  ];
+}
+function hdChecks(m, r, out) {
+  ensureHd(m);
+  [...r.DT.L, ...r.TT.L].filter(x => x.nhom === "DC").forEach(x => {
+    if (!normCanCu(x.can_cu)) out.push({ ok: false, msg: `<b style="color:#b00020">Đình chỉ chưa có căn cứ</b>: vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b> ${fmt(x.vu, x.bc)} – chọn căn cứ ở cột "Căn cứ" (ví dụ K3 Đ29 → dòng 114/131; K2 Đ155 → 102/119; K2 Đ91 → 109/126).` });
+  });
+  if (!m.hd_xac_nhan) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa kiểm tra hoạt động điều tra</b> (khám nghiệm hiện trường, tử thi, khám xét… – dòng 167–181). Xem mục 5, sửa số rồi đánh dấu "Đã kiểm tra".` });
+  const G = m.gia_han, thieu = [["l1", "lần 1"], ["l2", "lần 2"], ["l3", "lần 3"], ["tt", "truy tố"]].filter(([k]) => numOrNull(G[k]) === null).map(([, t]) => t);
+  if (thieu.length) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa nhập số vụ gia hạn</b> (${thieu.join(", ")}) – dòng 249–252 và 351. Không có thì nhập 0.${G.goiY?.l1 != null ? ` Sổ có ghi chú gia hạn điều tra ${G.goiY.l1} vụ.` : ""}` });
 }
 
 /* ---------------- Biểu ---------------- */
@@ -1073,10 +1193,11 @@ function b02Lines(r) {
     line("71/72", "Mới khởi tố (vụ / bị can, gồm cả khởi tố bổ sung bị can)", { v: D.m.v, b: D.m.b + D.mbc.b }),
     line("73/74", "Nơi khác chuyển đến", D.cd), line("75/76", "Chuyển đi", D.cdi), line("77/79", "TỔNG THỤ LÝ", D.ts),
     line("83/86", "Đã giải quyết (đề nghị truy tố + đình chỉ)", D.gq), line("92/95", "Đề nghị truy tố", D.ktdt), line("93/96", "Trong đó: đề nghị truy tố lại (do trả hồ sơ ĐTBS)", D.ktdtl),
-    line("100/117", "Đình chỉ điều tra", D.dc), line("101/118", "Tr.đó: sau khi VKS trả hồ sơ ĐTBS", dcBy(D.L, /ĐTBS|DTBS/i)), line("102/119", "Tr.đó: K2 Đ155", dcBy(D.L, /155/)),
-    line("109/126", "Tr.đó: K2 Đ91 (xử lý chuyển hướng)", dcBy(D.L, /91/)),
+    line("100/117", "Đình chỉ điều tra", D.dc), line("101/118", "Tr.đó: sau khi VKS trả hồ sơ ĐTBS", dcBy(D.L, /ĐTBS|DTBS/i)), ...DC_CC.map(c => line(c[2], "Tr.đó: " + c[1], sum(D.L, x => x.nhom === "DC" && normCanCu(x.can_cu) === c[0]))),
+    ...(D.dc.v && D.L.some(x => x.nhom === "DC" && !normCanCu(x.can_cu)) ? [{ ma: "1xx", ten: "Đình chỉ CHƯA CHỌN CĂN CỨ – bắt buộc", val: sum(D.L, x => x.nhom === "DC" && !normCanCu(x.can_cu)), z: false, req: true }] : []),
     line("134/141", "Tạm đình chỉ trong kỳ", D.tdc), line("135", "Tr.đó: chưa xác định bị can (vụ)", { v: tdcNo.v, b: tdcNo.b }),
     line("154/156", "Còn lại chưa kết thúc điều tra", D.hc), tdcCkLine("DT"),
+    ...hdLines(M()).slice(0, 21),
     ["— TRUY TỐ —"],
     line("260/265", "Còn lại kỳ trước", T.cu), line("261/266", "Tạm đình chỉ được phục hồi", T.ph), line("262/267", "Nhận lại do Tòa trả để ĐTBS", T.dtbsta),
     line("263/268", "Tách từ vụ khác", T.tach), line("264/269", "Nhập vào vụ khác", T.nhap), line("270/271", "Mới thụ lý", T.m),
@@ -1084,7 +1205,7 @@ function b02Lines(r) {
     line("278/279", "VKS trả hồ sơ ĐTBS, cuối kỳ chưa nhận lại", T.traChua), line("280/281", "TỔNG THỤ LÝ", T.ts),
     line("282/285", "Đã giải quyết (truy tố + đình chỉ)", T.gq), line("292/296", "Truy tố", T.tt), line("293/297", "Tr.đó: đã truy tố kỳ trước (Tòa trả)", T.ttl),
     line("294/298", "Tr.đó: VKS cấp trên phân công", T.tttc), line("300/310", "Đình chỉ", T.dc), line("301/311", "Tr.đó: sau khi Tòa trả hồ sơ", dcBy(T.L, /T[òo]a|TA/i)),
-    line("326/332", "Tạm đình chỉ", T.tdc), line("344/346", "Còn lại chưa giải quyết", T.hc), tdcCkLine("TT"),
+    line("326/332", "Tạm đình chỉ", T.tdc), line("344/346", "Còn lại chưa giải quyết", T.hc), tdcCkLine("TT"), hdLines(M())[21],
     line("352/367", "VKS trả hồ sơ cho CQĐT để ĐTBS (không tính vụ Tòa trả)", T.traKhongToa),
   ];
 }
@@ -1230,14 +1351,20 @@ function transcript(m, r) {
   L.push("4. GHI CHÚ CHUYÊN ĐỀ");
   if (m.chuyen_de.length) m.chuyen_de.forEach(c => L.push(`- [${c.loai}] ${c.noi_dung}`)); else L.push("- (không có)");
   L.push("");
+  ensureHd(m); L.push("4b. HOẠT ĐỘNG ĐIỀU TRA & GIA HẠN" + (m.hd_xac_nhan ? "" : " (CHƯA KIỂM TRA)"));
+  HD.forEach(([k, ten, a]) => { const h = m.hoat_dong[k]; if (h.so || h.kt) L.push(`- ${ten} (dòng ${a}): ${h.so} lần${h.kt ? `, không tham gia ${h.kt}` : ""}`); });
+  L.push(`- Tổng (dòng 167): ${hdTotal(m)}`);
+  L.push(`- Gia hạn điều tra: lần 1 ${m.gia_han.l1 === "" ? "CHƯA NHẬP" : m.gia_han.l1}; lần 2 ${m.gia_han.l2 === "" ? "CHƯA NHẬP" : m.gia_han.l2}; lần 3 ${m.gia_han.l3 === "" ? "CHƯA NHẬP" : m.gia_han.l3}; gia hạn truy tố ${m.gia_han.tt === "" ? "CHƯA NHẬP" : m.gia_han.tt}`);
+  L.push("");
   L.push("5. KIỂM TRA KHỚP SỐ");
   checks(m, r).forEach(c => L.push(`- ${c.ok === "warn" ? "LƯU Ý" : c.ok ? "OK" : "XEM LẠI"}: ${c.msg.replace(/<[^>]+>/g, "")}`));
   L.push("");
   L.push("6. QUY ĐỔI DÒNG BIỂU (vụ/bị can)");
   L.push("Biểu 02:");
-  b02Lines(r).forEach(l => { if (Array.isArray(l)) L.push("  " + l[0]); else if (!l.z) L.push(`  dòng ${l.ma}: ${fmt(l.val.v, l.val.b)} – ${l.ten}`); });
+  const vs = v => v && typeof v === "object" && "v" in v ? fmt(v.v, v.b) : String(v);
+  b02Lines(r).forEach(l => { if (Array.isArray(l)) L.push("  " + l[0]); else if (!l.z) L.push(`  dòng ${l.ma}: ${vs(l.val)} – ${l.ten}`); });
   L.push("Biểu 03:");
-  b03Lines(r).forEach(l => { if (!l.z) L.push(`  dòng ${l.ma}: ${fmt(l.val.v, l.val.b)} – ${l.ten}`); });
+  b03Lines(r).forEach(l => { if (!l.z) L.push(`  dòng ${l.ma}: ${vs(l.val)} – ${l.ten}`); });
   L.push("Biểu 04 (bị cáo theo điều luật):");
   Object.entries(b04(r)).forEach(([d, x]) => L.push(`  Điều ${d}: tổng ${x.tong}; ` + Object.entries(x.c).map(([k, v]) => `${B04NAME[k]} ${v}`).join(", ")));
   L.push("Biểu 10 (theo điều luật):");
