@@ -537,6 +537,9 @@ function normalize(j) {
         vu: toInt(x.vu), bc: toInt(x.bc), can_cu: x.can_cu || "", hinh_phat: x.hinh_phat || "", chua_nhan_lai: x.chua_nhan_lai ?? (x.nhom === "TRA_DT"),
         toa_tra: !!x.toa_tra, gach_bo: !!x.gach_bo, ghi_chu: x.ghi_chu || "", nghi_van: x.nghi_van || "", trang: x.trang }));
       repairColumns(g);
+      repairDieu(g);
+      repairGqAsMoi(g);
+      repairMoiHc(g);
       return g;
     });
     m.chuyen_de = m.chuyen_de || [];
@@ -583,6 +586,40 @@ function saveHc(m) {
   try { const st = JSON.parse(localStorage.getItem("stk_kv3_hc") || "{}"), k = normThang(m.thang); if (!k) return;
     st[k] = Object.fromEntries(m.giai_doan.filter(g => vb(g.tieu_de.hc)).map(g => [g.ma, g.tieu_de.hc]));
     localStorage.setItem("stk_kv3_hc", JSON.stringify(st)); } catch (e) {}
+}
+// Điều luật gặp trong thống kê của đơn vị (Biểu 10 năm 2026). Đọc ra điều lạ mà đổi chữ số hay nhầm thì ra điều quen → sửa.
+const DIEU_QUEN = new Set("128 134 138 145 146 168 170 171 173 174 175 178 180 190 191 201 215 226 227 232 249 250 251 255 260 304 318 319 321 322 348".split(" "));
+const DIEU_ALT = { "2": ["7"], "8": ["7"], "1": ["7"], "3": ["7"], "9": ["4"], "4": ["9"], "7": ["2", "1"] };
+function repairDieu(g) {
+  g.muc.forEach(x => {
+    const d = String(x.dieu || "").replace(/\D/g, ""); if (!d || DIEU_QUEN.has(d)) return;
+    const alts = new Set();
+    [...d].forEach((c, i) => (DIEU_ALT[c] || []).forEach(a => { const t = d.slice(0, i) + a + d.slice(i + 1); if (DIEU_QUEN.has(t)) alts.add(t); }));
+    if (alts.size === 1) { const t = [...alts][0]; x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Điều ${d} → tự sửa thành ${t} (chữ số 7 viết tay hay bị đọc nhầm)`; x.dieu = t; }
+  });
+}
+// Truy tố/Xét xử: AI xếp danh sách gq vào mục Mới (Mới không có danh sách) → trả về TT/XX
+function repairGqAsMoi(g) {
+  if (g.ma === "DT") return;
+  const code = g.ma === "TT" ? "TT" : "XX", gqSo = vb(g.tieu_de.gq), moiSo = vb(g.tieu_de.moi);
+  if (!gqSo || g.muc.some(x => GQ_CODES[g.ma].includes(x.nhom))) return;
+  const M = g.muc.filter(x => x.nhom === "M" && !x.gach_bo); if (!M.length) return;
+  const t = M.reduce((a, x) => ({ v: a.v + x.vu, b: a.b + x.bc }), { v: 0, b: 0 });
+  if (t.v === gqSo.v && t.b === gqSo.b && !(moiSo && moiSo.v === t.v && moiSo.b === t.b))
+    M.forEach(x => { x.nhom = code; x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + `Tự chuyển từ Mới sang ${code}: danh sách cộng đúng bằng số gq sổ ghi ${fmt(gqSo.v, gqSo.b)}`; });
+}
+// Cùng một vụ ở danh sách Mới và H/c mà số bị can khác nhau: chọn số làm danh sách Mới cộng đúng số Mới sổ ghi
+function repairMoiHc(g) {
+  const moiSo = vb(g.tieu_de.moi); if (!moiSo) return;
+  const newC = ["M", "M_BC"], k = x => (x.ten || "").trim().toLowerCase() + "|" + (x.dieu || "").trim();
+  const M = g.muc.filter(x => newC.includes(x.nhom) && !x.gach_bo), H = g.muc.filter(x => x.nhom === "HC" && !x.gach_bo);
+  const tot = () => M.reduce((a, x) => ({ v: a.v + x.vu, b: a.b + x.bc }), { v: 0, b: 0 });
+  if (tot().b === moiSo.b) return;
+  M.forEach(a => {
+    const h = H.filter(b => k(b) === k(a)); if (h.length !== 1 || h[0].bc === a.bc) return;
+    const t = tot(), nb = t.b - a.bc + h[0].bc;
+    if (nb === moiSo.b) { a.nghi_van = (a.nghi_van ? a.nghi_van + "; " : "") + `Tự sửa ${a.vu}/${a.bc} → ${a.vu}/${h[0].bc} theo danh sách H/c (khớp số Mới sổ ghi)`; a.bc = h[0].bc; }
+  });
 }
 const toInt = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
 function vb(s) { const m = String(s || "").match(/(\d+)\s*(?:\/|v)\s*(\d+)/i); return m ? { v: +m[1], b: +m[2] } : null; }
@@ -937,6 +974,7 @@ function checks(m, r) {
   { // phục hồi: số bị can theo danh sách, không chuyển sang Mới
     const ph = r.DT.ph; if (ph.v && ph.b < ph.v) out.push({ ok: "warn", st: "DT", msg: `Phục hồi ${fmt(ph.v, ph.b)}: ít bị can hơn số vụ – kiểm tra lại; bị can của vụ phục hồi nhập dòng 69, không nhập vào dòng 72 (Mới).` });
   }
+  r.DT.L.filter(isIn("NHAP")).forEach(x => { if (!x.bc) out.push({ ok: false, st: "DT", msg: `Nhập vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b> đang ghi ${fmt(x.vu, x.bc)} – phần mềm trừ cả bị can của vụ bị nhập (dòng 61/68 thường là 1/1). Sửa số bị can cho đúng.` }); });
   // cảnh báo theo quy ước
   if (r.DT.cdi.v || r.DT.tdc.v) out.push({ ok: true, msg: `Điều tra: chuyển đi ${fmt(r.DT.cdi.v, r.DT.cdi.b)} và TĐC ${fmt(r.DT.tdc.v, r.DT.tdc.b)} đã được tách khỏi gq (dòng 75/76, 134/141).` });
   if (r.TT.tra.v) out.push({ ok: true, msg: `Truy tố: ${fmt(r.TT.tra.v, r.TT.tra.b)} trả hồ sơ ĐTBS KHÔNG tính vào gq; ${fmt(r.TT.traChua.v, r.TT.traChua.b)} chưa nhận lại → dòng 278/279.` });

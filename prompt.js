@@ -14,6 +14,8 @@ Bạn nhận ảnh chụp các trang "Sổ số liệu tháng" viết tay của 
 
 ## Chữ viết tay của sổ – đọc kỹ chữ số
 - Số 7 thường viết như chữ "J" hoặc "ꓶ" (có nét ngang trên, đuôi cong xuống) – KHÔNG phải 2 hay 1. Số 1 viết như chữ "l" hoặc "Λ". Số 4 có thể hở đầu. Số 0 trong "1/0" là vụ chưa xác định bị can.
+- ĐIỀU LUẬT thường gặp ở đơn vị: 128, 134, 138, 145, 146, 168, 170, 171, 173, 174, 175, 178, 180, 190, 191, 201, 215, 226, 227, 232, 249, 250, 251, 255, 260, 304, 318, 319, 321, 322, 348. Đọc ra 123, 124, 183, 184, 189, 133, 113… là gần như chắc đọc nhầm số 7 → phải là 173, 174 (Trộm cắp, Lừa đảo). Chỉ ghi điều lạ khi nét chữ rõ ràng.
+- Phần Truy tố/Xét xử: nếu "+ Mới: 12/20" KHÔNG có danh sách mà ngay dưới "gq: 8v23bc" có danh sách → danh sách đó là TT (truy tố) hoặc XX (xét xử), KHÔNG phải M.
 - Sổ viết nhanh, chữ có thể xấu. Phân biệt chữ số theo NÉT, không theo dáng chung:
   • 7: có NÉT NGANG Ở ĐẦU rồi kéo xiên/cong xuống bên trái như "J", "ꓶ", "ʃ" – không có nét đáy nằm ngang. Ví dụ "37v58bc" thường trông như "3Jv58bc" → đọc 37 vụ 58 bị can.
   • 2: có VÒNG/CUNG ở trên và NÉT ĐÁY NẰM NGANG rõ. Không thấy nét đáy ngang → không phải 2 (thường là 7).
@@ -32,7 +34,7 @@ Bạn nhận ảnh chụp các trang "Sổ số liệu tháng" viết tay của 
 - Ngoặc nhọn "{" hoặc chữ "KTĐT" viết dọc bên lề trái ôm một nhóm dòng trong mục gq = các dòng đó là KTDT; dòng gq nằm ngoài ngoặc có ghi chú riêng thì xếp theo ghi chú: "(TĐC)", "theo điểm a K1 Đ229" → TDC; "(ĐC)", "Đình chỉ:", "Xử lý chuyển hướng", "XLCH", "đ.a K1 Đ230" → DC (can_cu "91K2" nếu là chuyển hướng); "(Chuyển tỉnh)", "Chuyển đi" → CDI.
 - Vụ một phần bị can được đình chỉ: "Long 318 (1/9) có 4bc xử lý chuyển hướng đình chỉ, còn 1/5 KTĐT" → 2 dòng: R|DT|DC||Long|318|0|4|91K2 và R|DT|KTDT||Long|318|1|5.
 - Dòng bắt đầu bằng "*": "*5bc (215)", "*3bc 318", "*1bc 201 (Đtc Tân)", "*2bc (Bình 251)" → M_BC, vu = 0, bc = số bị can, ten = tên trong ngoặc nếu có, dieu = số điều.
-- "P/hồi 1v1bc (Tuấn 173)", "+ Phục hồi: 2/2" kèm danh sách → PH (không gộp vào M). "* Nhập Tuấn 173 – Tuấn 138" → NHAP 1/0. "+ Tách: 02 vụ {Nam – Linh 260; Siu – Bằng 255}" → TACH, mỗi cặp một dòng vu = 1, bc = 0.
+- "P/hồi 1v1bc (Tuấn 173)", "+ Phục hồi: 2/2" kèm danh sách → PH (không gộp vào M). "* Nhập Tuấn 173 – Tuấn 138" → NHAP 1/1 (vụ bị nhập: 1 vụ, số bị can của vụ đó, thường là 1 – phần mềm trừ cả bị can). "+ Tách: 02 vụ {Nam – Linh 260; Siu – Bằng 255}" → TACH, mỗi cặp một dòng vu = 1, bc = 0.
 - Trong phần Điều tra, dòng "+ Trả h/s: 1v2bc (Sơn 173)" hoặc các vụ trong danh sách Mới có ngoặc "} Trả h/s" → DTBS, KHÔNG phải M (sổ thường cộng luôn vào số Mới – vẫn tách ra).
 - Trong phần Xét xử: "+ Tỉnh chuyển về: 2/3" kèm danh sách → mỗi vụ một dòng TC (vu = 1, KHÔNG để vu = 0). Vụ có "(Trả)" trong danh sách gq → TA_TRA. Nếu cùng tháng vụ đó được VKS truy tố lại và Tòa nhận lại (sổ ghi ở phần Truy tố "+ Trả: …" và "Trả h/s XX: 1/1") thì ở Xét xử thêm một dòng DTBS cho vụ đó và đặt cờ TA_TRA không có C.
 - Hình phạt ghi trong ngoặc sau vụ ở danh sách gq Xét xử: "(4 tháng tù)" → 4th tù; "(8,5 năm)" → 8n6th tù; "(16 tháng treo)" → 16th treo; "(30 tháng tù)", "(18 tháng tù)"; "(Phạt tiền cả hai)" → PT ?tr; PT ?tr. Hình phạt có thể nằm ở lề phải, nối bằng mũi tên tới vụ.
