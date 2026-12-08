@@ -63,18 +63,20 @@ $("#btnModels").onclick = async () => {
 const drop = $("#drop");
 ["dragover", "dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", e => addFiles(e.dataTransfer.files));
-$("#file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+drop.addEventListener("drop", e => addFiles([...e.dataTransfer.files]));
+$("#file").onchange = e => { const fs = [...e.target.files]; e.target.value = ""; addFiles(fs); };
 
 async function addFiles(files) {
+  $("#btnRead").disabled = true;
+  status(`<span class="spin"></span> Đang chuẩn bị ${files.length} ảnh…`);
   for (const f of files) {
     if (!f.type.startsWith("image/")) continue;
     try { images.push(await shrink(f)); }
     catch (e) { status(`Không đọc được ảnh ${f.name} (ảnh HEIC hãy chuyển sang JPG).`, true); }
   }
-  renderThumbs(); updateReadBtn();
+  renderThumbs(); updateReadBtn(); status(`Đã có ${images.length} ảnh.`);
 }
-function shrink(file, max = 2200) {
+function shrink(file, max = 1600) {
   return new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => {
@@ -82,9 +84,14 @@ function shrink(file, max = 2200) {
       const c = document.createElement("canvas");
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      const dataUrl = c.toDataURL("image/jpeg", 0.88);
+      const dataUrl = c.toDataURL("image/jpeg", 0.82);
+      const k2 = Math.min(1, 700 / Math.max(img.width, img.height));
+      const c2 = document.createElement("canvas");
+      c2.width = Math.round(img.width * k2); c2.height = Math.round(img.height * k2);
+      c2.getContext("2d").drawImage(img, 0, 0, c2.width, c2.height);
+      const ctx = c2.toDataURL("image/jpeg", 0.6).split(",")[1];
       URL.revokeObjectURL(img.src);
-      res({ name: file.name, dataUrl, b64: dataUrl.split(",")[1] });
+      res({ name: file.name, dataUrl, b64: dataUrl.split(",")[1], ctx });
     };
     img.onerror = rej;
     img.src = URL.createObjectURL(file);
@@ -102,38 +109,75 @@ function updateReadBtn() {
 function status(msg, bad) { $("#status").innerHTML = msg; $("#status").style.color = bad ? "#b00020" : ""; }
 
 /* ---------------- Gọi Gemini ---------------- */
+const MODEL_GONE = /no longer available|not found|not supported|deprecated|is not available|unknown model/i;
 $("#btnRead").onclick = async () => {
   if (!apiKey()) { status("Chưa có API key – vào tab <b>Cài đặt</b> để nhập.", true); $$(".tabs button")[2].click(); return; }
   let model = ($("#model").value || DEFAULT_MODEL).trim();
   $("#btnRead").disabled = true;
-  status(`<span class="spin"></span> Đang đọc ${images.length} ảnh bằng ${esc(model)}… (thường 30–90 giây)`);
+  const t0 = Date.now(), n = images.length;
+  let done = 0;
+  const tick = () => status(`<span class="spin"></span> Đang đọc song song ${n} trang bằng ${esc(model)}… đã xong ${done}/${n} (${Math.round((Date.now() - t0) / 1000)} giây)`);
+  const timer = setInterval(tick, 1000); tick();
   try {
-    const parts = [{ text: `Đây là ${images.length} ảnh trang sổ số liệu thống kê. Hãy chép lại theo quy ước và schema.` }];
-    images.forEach((im, i) => { parts.push({ text: `Ảnh ${i + 1}: ${im.name}` }); parts.push({ inline_data: { mime_type: "image/jpeg", data: im.b64 } }); });
-    const run = async m => {
-      try { return await gemini(m, parts, true); }
-      catch (e) {
-        if (/schema|responseSchema/i.test(e.message)) return await gemini(m, parts, false);
-        throw e;
+    // Mỗi trang một yêu cầu, chạy song song; trang sau kèm ảnh nhỏ của trang trước để AI biết đang ở phần nào.
+    const pageParts = i => {
+      const parts = [];
+      if (i > 0) {
+        parts.push({ text: `ẢNH THAM KHẢO – trang ${i} (trang liền trước), KHÔNG chép ảnh này, chỉ dùng để biết trang cần chép đang tiếp nối phần nào (Điều tra/Truy tố/Xét xử) và mục nào (Mới, gq, H/c…), tháng nào:` });
+        parts.push({ inline_data: { mime_type: "image/jpeg", data: images[i - 1].ctx } });
       }
+      parts.push({ text: `TRANG CẦN CHÉP – trang ${i + 1}/${n}. Chỉ chép nội dung trang này. Nếu đầu trang là phần tiếp nối (không có tiêu đề), xếp các dòng vào đúng giai đoạn và nhóm đang dở ở trang trước; ghi "thang" theo tháng của trang trước nếu trang này không có tiêu đề tháng.` });
+      parts.push({ inline_data: { mime_type: "image/jpeg", data: images[i].b64 } });
+      return parts;
     };
-    let json;
-    try { json = await run(model); }
+    const runOne = async (m, i) => { const r = await gemini(m, pageParts(i)); done++; tick(); return r; };
+    const runAll = m => pool(images.map((_, i) => () => runOne(m, i)), 4);
+    let results;
+    try { results = await runAll(model); }
     catch (e) {
-      if (!/no longer available|not found|not supported|deprecated|is not available|unknown model/i.test(e.message)) throw e;
+      if (!MODEL_GONE.test(e.message)) throw e;
       const alt = await pickModel();
       if (!alt || alt === model) throw e;
-      status(`<span class="spin"></span> Mẫu ${esc(model)} không còn dùng được, chuyển sang ${esc(alt)}…`);
-      model = alt; $("#model").value = alt;
+      model = alt; $("#model").value = alt; done = 0;
       try { localStorage.setItem(LS.model, alt); } catch (_) {}
-      json = await run(model);
+      results = await runAll(model);
     }
-    setData(normalize(json));
-    status("Đã đọc xong. Hãy soát lại từng dòng ở bước 2.");
+    setData(normalize(mergePages(results)));
+    status(`Đã đọc xong ${n} trang trong ${Math.round((Date.now() - t0) / 1000)} giây. Hãy soát lại từng dòng ở bước 2.`);
   } catch (e) {
     status("Lỗi: " + esc(e.message), true);
-  } finally { updateReadBtn(); }
+  } finally { clearInterval(timer); updateReadBtn(); }
 };
+// chạy tối đa `limit` việc cùng lúc, giữ đúng thứ tự kết quả
+async function pool(tasks, limit) {
+  const out = new Array(tasks.length); let next = 0;
+  const worker = async () => { while (next < tasks.length) { const i = next++; out[i] = await tasks[i](); } };
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+  return out;
+}
+// ghép kết quả các trang theo thứ tự thành từng tháng
+function mergePages(results) {
+  const months = []; let last = null;
+  results.forEach((res, pi) => {
+    const list = Array.isArray(res?.cac_thang) ? res.cac_thang : (res?.thang ? [res] : []);
+    list.forEach(m => {
+      const key = (m.thang || "").trim() || (last && last.thang) || "?";
+      let t = months.find(x => x.thang === key);
+      if (!t) { t = { thang: key, giai_doan: [], chuyen_de: [], nghi_van_chung: [] }; months.push(t); }
+      (m.giai_doan || []).forEach(g => {
+        let tg = t.giai_doan.find(x => x.ma === g.ma);
+        if (!tg) { tg = { ma: g.ma, tieu_de: {}, muc: [] }; t.giai_doan.push(tg); }
+        Object.entries(g.tieu_de || {}).forEach(([k, v]) => { if (v && !tg.tieu_de[k]) tg.tieu_de[k] = v; });
+        tg.muc.push(...(g.muc || []));
+      });
+      t.chuyen_de.push(...(m.chuyen_de || []));
+      (m.nghi_van_chung || []).forEach(s => t.nghi_van_chung.push(`Trang ${pi + 1}: ${s}`));
+      last = t;
+    });
+  });
+  if (!months.length) throw new Error("AI không nhận ra nội dung sổ trong ảnh.");
+  return { cac_thang: months };
+}
 // Lấy danh sách mẫu khóa API được dùng, chọn mẫu Flash (hoặc Pro) ổn định mới nhất
 async function pickModel() {
   try {
@@ -153,18 +197,29 @@ function fillModelList(names) {
   $("#models").innerHTML = names.map(n => `<option value="${esc(n)}">`).join("");
 }
 
-async function gemini(model, parts, withSchema) {
-  const body = {
-    systemInstruction: { parts: [{ text: window.SYSTEM_PROMPT }] },
-    contents: [{ role: "user", parts }],
-    generationConfig: { temperature: 0.1, responseMimeType: "application/json", ...(withSchema ? { responseSchema: window.RESPONSE_SCHEMA } : {}) }
-  };
+// Gọi Gemini: mức suy luận thấp cho nhanh; tự bỏ các tùy chọn mà mẫu không hỗ trợ.
+async function gemini(model, parts) {
+  let opts = { schema: true, think: true };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { return await geminiCall(model, parts, opts); }
+    catch (e) {
+      if (opts.think && /thinking/i.test(e.message)) { opts.think = false; continue; }
+      if (opts.schema && /schema/i.test(e.message)) { opts.schema = false; continue; }
+      throw e;
+    }
+  }
+}
+async function geminiCall(model, parts, { schema, think }) {
+  const gc = { temperature: 0.1, responseMimeType: "application/json" };
+  if (schema) gc.responseSchema = window.RESPONSE_SCHEMA;
+  if (think) gc.thinkingConfig = /gemini-2\./.test(model) ? { thinkingBudget: 512 } : { thinkingLevel: "low" };
+  const body = { systemInstruction: { parts: [{ text: window.SYSTEM_PROMPT }] }, contents: [{ role: "user", parts }], generationConfig: gc };
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey() }, body: JSON.stringify(body)
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error?.message || `HTTP ${r.status}`);
-  const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+  const text = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
   if (!text) throw new Error("AI không trả về nội dung (" + (j.candidates?.[0]?.finishReason || "không rõ") + ").");
   return JSON.parse(text.replace(/^```(json)?|```$/g, "").trim());
 }

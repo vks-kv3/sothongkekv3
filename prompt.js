@@ -51,7 +51,8 @@ Các ghi chú cuối trang: loai = "CTN" (người chưa thành niên phạm t�
 - Trả về DUY NHẤT JSON theo schema. Nếu ảnh có nhiều tháng thì mỗi tháng là một phần tử của "cac_thang".
 - Giữ nguyên thứ tự các dòng như trong sổ; "stt" là số thứ tự ghi trong sổ (nếu có).
 - vu, bc là số nguyên. Không bỏ sót dòng nào, kể cả dòng bị gạch.
-- "nghi_van_chung": liệt kê những chỗ không đọc rõ hoặc số tổng trong sổ không khớp với danh sách.`;
+- "nghi_van_chung": liệt kê những chỗ không đọc rõ hoặc số tổng trong sổ không khớp với danh sách.
+- Để trả lời nhanh: KHÔNG xuất các trường rỗng, chuỗi rỗng hoặc giá trị false; không giải thích ngoài JSON.`;
 
 window.RESPONSE_SCHEMA = {
   type: "OBJECT",
