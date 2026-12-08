@@ -363,47 +363,61 @@ function sum(list, pred = () => true) { let v = 0, b = 0; list.filter(pred).forE
 const isIn = (...codes) => x => codes.includes(x.nhom);
 
 /* ---------------- Tính toán ---------------- */
+// Số liệu một giai đoạn. Danh sách trong sổ có thể thiếu (sổ chỉ ghi số tổng), nên:
+//  - mục Mới không liệt kê tên nhưng sổ có ghi số "Mới" → lấy số đó;
+//  - Truy tố không có số Mới → lấy số đề nghị truy tố của Điều tra trong tháng;
+//  - không đọc được số "Cũ" → suy ra từ TS sổ ghi (TS − tăng + giảm).
 function compute(m) {
   const g = Object.fromEntries(m.giai_doan.map(x => [x.ma, x]));
   const r = {};
+  const add = (...xs) => xs.reduce((a, x) => ({ v: a.v + x.v, b: a.b + x.b }), { v: 0, b: 0 });
+  const neg = x => ({ v: -x.v, b: -x.b });
+  const stage = (ma, newCodes, otherInc, decCodes, extraDec, fallbackMoi) => {
+    const G = g[ma], L = live(G), td = G.tieu_de, s = k => sum(L, isIn(k));
+    const notes = [];
+    let mList = sum(L, isIn(...newCodes));
+    let moi = mList;
+    const moiSo = vb(td.moi);
+    if (!L.some(isIn(...newCodes))) {
+      if (moiSo) { moi = moiSo; notes.push(`Mục Mới không liệt kê tên – lấy số sổ ghi ${fmt(moiSo.v, moiSo.b)}`); }
+      else if (fallbackMoi && (fallbackMoi.v || fallbackMoi.b)) { moi = fallbackMoi; notes.push(`Mục Mới không có – lấy bằng số đề nghị truy tố của Điều tra ${fmt(fallbackMoi.v, fallbackMoi.b)}`); }
+    }
+    const inc = add(moi, sum(L, isIn(...otherInc)));
+    const dec = add(sum(L, isIn(...decCodes)), extraDec(L));
+    let cu = vb(td.cu), cuSuyRa = false;
+    const tsSo = vb(td.ts);
+    if (!cu && tsSo) { cu = add(tsSo, neg(inc), dec); cuSuyRa = true; notes.push(`Không đọc được số Cũ – suy ra từ TS sổ ghi: Cũ = ${fmt(cu.v, cu.b)} (kiểm tra lại với H/c tháng trước)`); }
+    cu = cu || { v: 0, b: 0 };
+    const ts = add(cu, inc, neg(dec));
+    return { G, L, td, s, cu, cuSuyRa, moi, mList, moiSo, inc, dec, ts, notes };
+  };
   // ĐIỀU TRA
   {
-    const L = live(g.DT), cu = vb(g.DT.tieu_de.cu) || { v: 0, b: 0 };
-    const s = k => sum(L, isIn(k));
-    const inc = sum(L, isIn("M", "DTL", "DTBS", "PH", "TACH", "CD"));
+    const x = stage("DT", ["M", "M_BC"], ["DTL", "DTBS", "PH", "TACH", "CD"], ["NHAP", "CDI"], () => ({ v: 0, b: 0 }));
+    const s = x.s, ktdt = sum(x.L, isIn("KTDT", "KTDT_L")), dc = s("DC"), tdc = s("TDC");
+    const gq = add(ktdt, dc);
     const mbc = s("M_BC");
-    const dec = sum(L, isIn("NHAP", "CDI"));
-    const ts = { v: cu.v + inc.v - dec.v, b: cu.b + inc.b + mbc.b - dec.b };
-    const ktdt = sum(L, isIn("KTDT", "KTDT_L")), dc = s("DC"), tdc = s("TDC");
-    const gq = { v: ktdt.v + dc.v, b: ktdt.b + dc.b };
-    r.DT = { cu, ts, gq, ktdt, ktdtl: s("KTDT_L"), dc, tdc, hc: { v: ts.v - gq.v - tdc.v, b: ts.b - gq.b - tdc.b }, hcList: s("HC"),
-      m: s("M"), mbc, dtl: s("DTL"), dtbs: s("DTBS"), ph: s("PH"), tach: s("TACH"), nhap: s("NHAP"), cd: s("CD"), cdi: s("CDI"), L };
+    const mOnly = x.L.some(isIn("M", "M_BC")) ? s("M") : { v: x.moi.v, b: x.moi.b - mbc.b };
+    r.DT = { ...x, gq, ktdt, ktdtl: s("KTDT_L"), dc, tdc, hc: add(x.ts, neg(gq), neg(tdc)), hcList: s("HC"),
+      m: mOnly, mbc, dtl: s("DTL"), dtbs: s("DTBS"), ph: s("PH"), tach: s("TACH"), nhap: s("NHAP"), cd: s("CD"), cdi: s("CDI") };
   }
   // TRUY TỐ
   {
-    const L = live(g.TT), cu = vb(g.TT.tieu_de.cu) || { v: 0, b: 0 };
-    const s = k => sum(L, isIn(k));
-    const traChua = sum(L, x => x.nhom === "TRA_DT" && x.chua_nhan_lai);
-    const inc = sum(L, isIn("M", "HL", "DTBS_TA", "PH", "TACH", "CD"));
-    const dec = sum(L, isIn("NHAP", "CDI"));
-    const ts = { v: cu.v + inc.v - dec.v - traChua.v, b: cu.b + inc.b - dec.b - traChua.b };
-    const tt = sum(L, isIn("TT", "TT_L", "TT_TC")), dc = s("DC"), tdc = s("TDC");
-    const gq = { v: tt.v + dc.v, b: tt.b + dc.b };
-    r.TT = { cu, ts, gq, tt, ttl: s("TT_L"), tttc: s("TT_TC"), dc, tdc, hc: { v: ts.v - gq.v - tdc.v, b: ts.b - gq.b - tdc.b }, hcList: s("HC"),
-      m: s("M"), hl: s("HL"), dtbsta: s("DTBS_TA"), ph: s("PH"), tach: s("TACH"), nhap: s("NHAP"), cd: s("CD"), cdi: s("CDI"),
-      tra: s("TRA_DT"), traChua, traKhongToa: sum(L, x => x.nhom === "TRA_DT" && !x.toa_tra), L };
+    const traChuaF = L => sum(L, y => y.nhom === "TRA_DT" && y.chua_nhan_lai);
+    const x = stage("TT", ["M"], ["HL", "DTBS_TA", "PH", "TACH", "CD"], ["NHAP", "CDI"], traChuaF, r.DT.ktdt);
+    const s = x.s, tt = sum(x.L, isIn("TT", "TT_L", "TT_TC")), dc = s("DC"), tdc = s("TDC");
+    const gq = add(tt, dc);
+    r.TT = { ...x, gq, tt, ttl: s("TT_L"), tttc: s("TT_TC"), dc, tdc, hc: add(x.ts, neg(gq), neg(tdc)), hcList: s("HC"),
+      m: x.moi, hl: s("HL"), dtbsta: s("DTBS_TA"), ph: s("PH"), tach: s("TACH"), nhap: s("NHAP"), cd: s("CD"), cdi: s("CDI"),
+      tra: s("TRA_DT"), traChua: traChuaF(x.L), traKhongToa: sum(x.L, y => y.nhom === "TRA_DT" && !y.toa_tra) };
   }
   // XÉT XỬ
   {
-    const L = live(g.XX), cu = vb(g.XX.tieu_de.cu) || { v: 0, b: 0 };
-    const s = k => sum(L, isIn(k));
-    const traChua = sum(L, x => x.nhom === "TA_TRA" && x.chua_nhan_lai);
-    const inc = sum(L, isIn("M", "TC", "DTBS", "HX", "PH"));
-    const dec = s("CDI");
-    const ts = { v: cu.v + inc.v - dec.v - traChua.v, b: cu.b + inc.b - dec.b - traChua.b };
-    const xx = s("XX"), dc = s("DC"), tdc = s("TDC");
-    r.XX = { cu, ts, xx, dc, tdc, hc: { v: ts.v - xx.v - dc.v - tdc.v, b: ts.b - xx.b - dc.b - tdc.b }, hcList: s("HC"),
-      m: s("M"), tc: s("TC"), dtbs: s("DTBS"), hx: s("HX"), ph: s("PH"), cdi: dec, tra: s("TA_TRA"), traChua, L };
+    const traChuaF = L => sum(L, y => y.nhom === "TA_TRA" && y.chua_nhan_lai);
+    const x = stage("XX", ["M"], ["TC", "DTBS", "HX", "PH"], ["CDI"], traChuaF);
+    const s = x.s, xx = s("XX"), dc = s("DC"), tdc = s("TDC");
+    r.XX = { ...x, xx, dc, tdc, hc: add(x.ts, neg(xx), neg(dc), neg(tdc)), hcList: s("HC"),
+      m: x.moi, tc: s("TC"), dtbs: s("DTBS"), hx: s("HX"), ph: s("PH"), cdi: s("CDI"), tra: s("TA_TRA"), traChua: traChuaF(x.L) };
   }
   return r;
 }
@@ -543,8 +557,15 @@ function checks(m, r) {
   };
   [["DT", "Điều tra"], ["TT", "Truy tố"], ["XX", "Xét xử"]].forEach(([k, name]) => {
     const x = r[k], td = g[k].tieu_de;
-    if (!vb(td.cu)) out.push({ ok: false, msg: `${name}: chưa có số "Cũ" (còn lại kỳ trước) – nhập ở ô Cũ để tính tổng thụ lý.` });
-    cmp(`${name} – TS`, td.ts, x.ts);
+    x.notes.forEach(t => out.push({ ok: !/Không đọc được số Cũ/.test(t), msg: `${name}: ${t}${/Cũ/.test(t) ? " – nên nhập đúng số ở ô Cũ" : ""}.` }));
+    if (!vb(td.cu) && !vb(td.ts)) out.push({ ok: false, msg: `${name}: chưa có số "Cũ" và "TS" – nhập ở ô Cũ để tính tổng thụ lý.` });
+    // danh sách Mới so với số Mới sổ ghi
+    const moiSo = vb(td.moi);
+    if (moiSo && x.L.some(isIn("M", "M_BC"))) {
+      const lst = sum(x.L, isIn("M", "M_BC"));
+      if (lst.v !== moiSo.v || lst.b !== moiSo.b) out.push({ ok: false, msg: `${name} – danh sách Mới cộng được <b>${fmt(lst.v, lst.b)}</b>, sổ ghi Mới <b>${fmt(moiSo.v, moiSo.b)}</b> – có thể AI chép trùng/thiếu một dòng, hoặc dòng bị gạch chưa đánh dấu "Gạch".` });
+    }
+    if (!x.cuSuyRa) cmp(`${name} – TS`, td.ts, x.ts);
     if (k !== "XX") cmp(`${name} – gq (theo cách tính phần mềm)`, td.gq, x.gq);
     cmp(`${name} – H/c`, td.hc, x.hc);
     if (x.hcList.v || x.hcList.b) {

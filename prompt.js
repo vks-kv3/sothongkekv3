@@ -5,7 +5,9 @@ Bạn nhận ảnh chụp các trang "Sổ số liệu tháng" viết tay của 
 ## Cách sổ đang được ghi
 - Mỗi tháng có tiêu đề "Số liệu tháng MM/YYYY", gồm 3 phần: 1. Điều tra, 2. Truy tố, 3. Xét xử; cuối trang thường có ghi chú mực đỏ (hoạt động, án trọng điểm, người chưa thành niên, kiến nghị, phiên tòa rút kinh nghiệm…).
 - Số ghi dạng "vụ/bị can" (ví dụ 1/2) hoặc "1v2bc". "1/0" = vụ chưa xác định bị can.
-- Dòng tiêu đề của mỗi phần: "TS" (tổng số), "+ Cũ", "+ Ms" hoặc "+ Mới", "gq" (giải quyết, đôi khi kèm chi tiết trong ngoặc như "KTĐT: 8/15; ĐC: 1/1"), "H/c" (hiện còn). Chép nguyên văn các con số này vào "tieu_de".
+- Dòng tiêu đề của mỗi phần: "TS" (tổng số), "+ Cũ", "+ Ms" hoặc "+ Mới", "gq" (giải quyết, đôi khi kèm chi tiết trong ngoặc như "KTĐT: 8/15; ĐC: 1/1"), "H/c" (hiện còn). Chép nguyên văn các con số này vào "tieu_de": ts, cu, moi, gq, hc. BẮT BUỘC điền "cu" khi trang có dòng "+ Cũ: x/y" (ví dụ "+ Cũ: 23/30" → cu = "23/30"); không bỏ sót dòng Cũ của từng phần (Điều tra, Truy tố, Xét xử đều có).
+- Nếu một mục chỉ ghi SỐ TỔNG mà không liệt kê tên vụ (ví dụ phần Truy tố "+ Mới: 8/15" không có danh sách), thì chỉ ghi số vào "tieu_de", KHÔNG tự tạo dòng và KHÔNG chép lại danh sách của phần khác.
+- Mỗi dòng chỉ chép MỘT lần; không lặp lại cùng một vụ trong cùng một mục.
 - Mỗi vụ một dòng: "STT. Tên Điều: vụ/bị can", ví dụ "3. Hùng 249: 1/2". Tên là tên bị can đầu vụ, Điều là điều luật BLHS.
 - Dấu ✓, khoanh tròn, chấm, gạch chân là dấu đối chiếu của KSV: BỎ QUA. Dòng bị GẠCH NGANG xóa: vẫn chép nhưng đặt "gach_bo": true.
 - Số bị sửa (gạch số cũ viết số mới): lấy số mới, ghi số cũ vào "nghi_van".
