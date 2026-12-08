@@ -1167,6 +1167,9 @@ const DC_CC = [
   ["29K1", "K1 Đ29 BLHS – miễn TNHS", "110/127"],
   ["29K2", "K2 Đ29 BLHS – miễn TNHS", "112/129"],
   ["29K3", "K3 Đ29 BLHS – miễn TNHS (hòa giải, bị hại đề nghị miễn)", "114/131"],
+  ["NQ37", "Miễn / loại trừ TNHS theo NQ 37/2026/QH16 (kinh tế, KHCN, đổi mới sáng tạo) – chỉ tính tổng", "100/117"],
+  ["NQ29", "Miễn TNHS theo NQ 29/2026/QH16 (vi phạm đất đai) – chỉ tính tổng", "100/117"],
+  ["NQ54", "Hành vi không còn là tội phạm / quy định có lợi BLHS 2026 (NQ 54/2026/QH16) – chỉ tính tổng", "100/117"],
   ["SAUTDC", "Đình chỉ vụ đang TĐC (trước đó đã TĐC) – bị can chết, không phục hồi", "115/132"],
   ["SAUTDC_TH", "Đình chỉ vụ đang TĐC – hết thời hiệu truy cứu TNHS", "115/132 + 116"],
 ];
@@ -1175,6 +1178,7 @@ function normCanCu(t) {
   if (!s.trim()) return "";
   if (DC_CC.some(c => c[0] === s.trim())) return s.trim();
   if (/SAU\s*T\.?D\.?C|DANG TDC|VU TDC/.test(s)) return /THOI HIEU/.test(s) ? "SAUTDC_TH" : "SAUTDC";
+  const nq = s.match(/NQ\s*(37|29|54)\b|NGHI QUYET\s*(?:SO\s*)?(37|29|54)\//); if (nq) return "NQ" + (nq[1] || nq[2]);
   if (/TAM THAN/.test(s)) return "TAMTHAN";
   if (/XLCH|CHUYEN HUONG/.test(s)) return "91K2";
   const dm = s.match(/(?:D|DIEU|Đ)\s*\.?\s*(155|157|91|29|230)\b|\b(155|157|91|29|230)\s*K/), d = dm && (dm[1] || dm[2]);
@@ -1461,7 +1465,7 @@ function b02Lines(r) {
     line("71/72", "Mới khởi tố (vụ / bị can, gồm cả khởi tố bổ sung bị can)", { v: D.m.v, b: D.m.b + D.mbc.b }),
     line("73/74", "Nơi khác chuyển đến", D.cd), line("75/76", "Chuyển đi", D.cdi), line("77/79", "TỔNG THỤ LÝ", D.ts), ...dbLines(M(), "02").filter(l => ["78", "80"].includes(l.ma)),
     line("83/86", "Đã giải quyết (đề nghị truy tố + đình chỉ)", D.gq), ...dbLines(M(), "02").filter(l => l.ma === "85"), line("92/95", "Đề nghị truy tố", D.ktdt), line("93/96", "Trong đó: đề nghị truy tố lại (do trả hồ sơ ĐTBS)", D.ktdtl),
-    line("100/117", "Đình chỉ điều tra", D.dc), line("101/118", "Tr.đó: sau khi VKS trả hồ sơ ĐTBS", dcBy(D.L, /ĐTBS|DTBS/i)), ...DC_CC.filter(c => !/^SAUTDC/.test(c[0])).map(c => line(c[2], "Tr.đó: " + c[1], sum(D.L, x => x.nhom === "DC" && normCanCu(x.can_cu) === c[0]))),
+    line("100/117", "Đình chỉ điều tra", D.dc), line("101/118", "Tr.đó: sau khi VKS trả hồ sơ ĐTBS", dcBy(D.L, /ĐTBS|DTBS/i)), ...DC_CC.filter(c => !/^(SAUTDC|NQ)/.test(c[0])).map(c => line(c[2], "Tr.đó: " + c[1], sum(D.L, x => x.nhom === "DC" && normCanCu(x.can_cu) === c[0]))),
     line("115/132", "Đình chỉ vụ đang TĐC (bị can chết / hết thời hiệu) – không tính vào 100/117", sum(D.G.muc, x => !x.gach_bo && isSauTdc(x))),
     line("116", "Tr.đó: hết thời hiệu (vụ)", { v: sum(D.G.muc, x => !x.gach_bo && normCanCu(x.can_cu) === "SAUTDC_TH").v, b: 0 }),
     ...(D.dc.v && D.L.some(x => x.nhom === "DC" && !normCanCu(x.can_cu)) ? [{ ma: "1xx", ten: "Đình chỉ CHƯA CHỌN CĂN CỨ – bắt buộc", val: sum(D.L, x => x.nhom === "DC" && !normCanCu(x.can_cu)), z: false, req: true }] : []),
