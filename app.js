@@ -543,7 +543,9 @@ function normalize(j) {
       repairMoiHc(g);
       repairDcNote(g);
       g.muc.forEach(x => { if (x.nhom === "DC") { const c = normCanCu(x.can_cu || x.ghi_chu); if (c) x.can_cu = c; } });
-      g.muc.forEach(x => { if (x.nhom === "TDC") { const c = normTdc(x.can_cu) || normTdc(x.ghi_chu); if (c) x.can_cu = c; } });
+      g.muc.forEach(x => { if (x.nhom === "TDC") { const c = normTdc(x.can_cu) || normTdc(x.ghi_chu); if (c) x.can_cu = c;
+        // vụ chưa xác định bị can (x/0): phần mềm các tháng 01, 03, 04, 08 ghi dòng 135 → chọn sẵn
+        else if (!x.bc && g.ma === "DT") { x.can_cu = "CXDBC"; x.nghi_van = (x.nghi_van ? x.nghi_van + "; " : "") + "Vụ chưa xác định bị can – tự chọn lý do “chưa xác định bị can” (dòng 135); nếu sổ ghi lý do khác thì chọn lại"; } } });
       fixTdcToDc(g);
       return g;
     });
