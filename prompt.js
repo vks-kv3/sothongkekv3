@@ -54,7 +54,7 @@ Giai đoạn ĐIỀU TRA ("DT"):
 - KTDT: kết thúc điều tra, đề nghị truy tố (thường liệt kê dưới "gq" hoặc "KTĐT").
 - KTDT_L: đề nghị truy tố lại vụ trước đó VKS đã trả hồ sơ ĐTBS (nếu sổ có ghi chú như vậy).
 - DC: đình chỉ. Ghi căn cứ vào "can_cu": "91K2" (xử lý chuyển hướng, XLCH), "155K2" (rút yêu cầu), "157K1,2", "157K3", "157K5", "157K7", "230b", "29K1", "29K2", "29K3" nếu đọc được.
-- TDC: tạm đình chỉ. "can_cu": "chưa xđ bc" (vụ x/0), "229a", "229b", "229c" nếu đọc được.
+- TDC: tạm đình chỉ. "can_cu" = lý do: "229a" (không biết rõ bị can ở đâu / bỏ trốn, hết thời hạn), "229b" (bị can tâm thần, bệnh hiểm nghèo), "229c" (chờ giám định, định giá, tương trợ tư pháp), "BKK" (thiên tai, dịch bệnh), "KHAC" – chỉ ghi khi sổ có ghi lý do; không ghi thì để trống (người dùng sẽ chọn). Vụ chưa xác định bị can vẫn ghi vu = 1, bc = 0.
 - HC: các vụ trong danh sách "H/c" (hiện còn cuối tháng).
 Giai đoạn TRUY TỐ ("TT"):
 - M: mới thụ lý (CQĐT đề nghị truy tố lần đầu).

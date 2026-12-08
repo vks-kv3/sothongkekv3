@@ -542,6 +542,7 @@ function normalize(j) {
       repairMoiHc(g);
       repairDcNote(g);
       g.muc.forEach(x => { if (x.nhom === "DC") { const c = normCanCu(x.can_cu || x.ghi_chu); if (c) x.can_cu = c; } });
+      g.muc.forEach(x => { if (x.nhom === "TDC") { const c = normTdc(x.can_cu) || normTdc(x.ghi_chu); if (c) x.can_cu = c; } });
       fixTdcToDc(g);
       return g;
     });
@@ -846,7 +847,7 @@ function stageHtml(g, gi) {
       <td class="w-n"><input data-f="dieu" value="${esc(x.dieu)}"></td>
       <td class="w-n"><input data-f="vu" type="number" min="0" value="${x.vu}"></td>
       <td class="w-n"><input data-f="bc" type="number" min="0" value="${x.bc}"></td>
-      <td>${x.nhom === "DC" && g.ma !== "XX" ? `<select data-f="can_cu" class="${normCanCu(x.can_cu) ? "" : "req-sel"}" title="Căn cứ đình chỉ – bắt buộc"><option value="">— chọn căn cứ (bắt buộc) —</option>${DC_CC.map(c => `<option value="${c[0]}" ${normCanCu(x.can_cu) === c[0] ? "selected" : ""}>${c[1]} (dòng ${c[2]})</option>`).join("")}</select>` : `<input data-f="can_cu" value="${esc(x.can_cu)}" placeholder="${g.ma === "XX" ? "" : "căn cứ / lý do"}">`}</td>
+      <td>${x.nhom === "TDC" && g.ma !== "XX" ? `<select data-f="can_cu" class="${normTdc(x.can_cu) ? "" : "req-sel"}" title="Lý do tạm đình chỉ – bắt buộc"><option value="">— chọn lý do TĐC (bắt buộc) —</option>${TDC_LD.map(c => `<option value="${c[0]}" ${normTdc(x.can_cu) === c[0] ? "selected" : ""}>${c[1]} (dòng ${g.ma === "DT" ? c[2] : c[3]})</option>`).join("")}</select>${x.bc === 0 ? `<div class="status">vụ chưa xác định bị can → cũng tính dòng 135</div>` : ""}` : x.nhom === "DC" && g.ma !== "XX" ? `<select data-f="can_cu" class="${normCanCu(x.can_cu) ? "" : "req-sel"}" title="Căn cứ đình chỉ – bắt buộc"><option value="">— chọn căn cứ (bắt buộc) —</option>${DC_CC.map(c => `<option value="${c[0]}" ${normCanCu(x.can_cu) === c[0] ? "selected" : ""}>${c[1]} (dòng ${c[2]})</option>`).join("")}</select>` : `<input data-f="can_cu" value="${esc(x.can_cu)}" placeholder="${g.ma === "XX" ? "" : "căn cứ / lý do"}">`}</td>
       <td>${g.ma === "XX" ? `<input data-f="hinh_phat" value="${esc(x.hinh_phat)}" placeholder="12th CTKGG; 18th treo +PT 10tr">` : ""}
           ${["TRA_DT","TA_TRA"].includes(x.nhom) ? `<label title="Cuối tháng chưa nhận lại hồ sơ"><input type="checkbox" data-f="chua_nhan_lai" ${x.chua_nhan_lai ? "checked" : ""}> chưa nhận lại</label>` : ""}
           ${x.nhom === "TRA_DT" ? `<label><input type="checkbox" data-f="toa_tra" ${x.toa_tra ? "checked" : ""}> vụ Tòa trả</label>` : ""}</td>
@@ -902,7 +903,7 @@ function bindEditors() {
         else if (f === "ghi_chu") { x.ghi_chu = inp.value; x.nghi_van = ""; }
         else x[f] = inp.value;
         if (f === "nhom" && ["TRA_DT", "TA_TRA"].includes(x.nhom)) x.chua_nhan_lai = true;
-        if (f === "nhom" || f === "gach_bo" || (f === "can_cu" && x.nhom === "DC")) { renderAll(); return; }
+        if (f === "nhom" || f === "gach_bo" || (f === "can_cu" && ["DC", "TDC"].includes(x.nhom))) { renderAll(); return; }
         recalc();
       };
     });
@@ -1061,6 +1062,27 @@ function checks(m, r) {
   return out;
 }
 
+/* ---------------- Lý do tạm đình chỉ (Biểu 02 dòng 136–140/142–146 ĐT; 327–331/333–337 TT) ---------------- */
+const TDC_LD = [
+  ["229a", "Điểm a K1 Đ229 – không biết rõ bị can ở đâu, đã hết thời hạn", "136/142", "327/333"],
+  ["229b", "Điểm b K1 Đ229 – bị can bệnh tâm thần / bệnh hiểm nghèo (có KL giám định)", "137/143", "328/334"],
+  ["229c", "Điểm c K1 Đ229 – chờ kết quả giám định, định giá, tương trợ tư pháp, đã hết thời hạn", "138/144", "329/335"],
+  ["BKK", "Bất khả kháng do thiên tai, dịch bệnh, đã hết thời hạn", "139/145", "330/336"],
+  ["KHAC", "Vì các lý do khác", "140/146", "331/337"],
+];
+function normTdc(t) {
+  const s = deAcc(t || "").toUpperCase().replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  if (TDC_LD.some(c => c[0] === s)) return s;
+  if (/THIEN TAI|DICH BENH|BAT KHA KHANG/.test(s)) return "BKK";
+  if (/LY DO KHAC/.test(s)) return "KHAC";
+  const m = s.match(/229\s*([ABC])\b|DIEM\s*([ABC])\b|\b([ABC])\s*K\s*1\s*D?\s*229/);
+  if (m) return "229" + (m[1] || m[2] || m[3]).toLowerCase();
+  if (/BO TRON|KHONG (BIET|RO) .*O DAU|TRUY NA/.test(s)) return "229a";
+  if (/TAM THAN|HIEM NGHEO/.test(s)) return "229b";
+  if (/GIAM DINH|DINH GIA|TUONG TRO/.test(s)) return "229c";
+  return "";
+}
 /* ---------------- Căn cứ đình chỉ (Biểu 02 dòng 102–115 / 119–132) ---------------- */
 const DC_CC = [
   ["155K2", "K2 Đ155 BLTTHS – bị hại rút yêu cầu", "102/119"],
@@ -1173,6 +1195,9 @@ function hdChecks(m, r, out) {
   [...r.DT.L, ...r.TT.L].filter(x => x.nhom === "DC").forEach(x => {
     if (!normCanCu(x.can_cu)) out.push({ ok: false, msg: `<b style="color:#b00020">Đình chỉ chưa có căn cứ</b>: vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b> ${fmt(x.vu, x.bc)} – chọn căn cứ ở cột "Căn cứ" (ví dụ K3 Đ29 → dòng 114/131; K2 Đ155 → 102/119; K2 Đ91 → 109/126).` });
   });
+  [["DT", r.DT.L, "136–140/142–146"], ["TT", r.TT.L, "327–331/333–337"]].forEach(([st, L, dong]) => L.filter(x => x.nhom === "TDC").forEach(x => {
+    if (!normTdc(x.can_cu)) out.push({ ok: false, st, msg: `<b style="color:#b00020">Tạm đình chỉ chưa có lý do</b>: vụ <b>${esc(x.ten)} ${esc(x.dieu)}</b> ${fmt(x.vu, x.bc)} – chọn lý do ở cột "Căn cứ" (điểm a/b/c K1 Đ229, bất khả kháng, lý do khác → dòng ${dong}).` });
+  }));
   if (!m.hd_xac_nhan) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa kiểm tra hoạt động điều tra</b> (khám nghiệm hiện trường, tử thi, khám xét… – dòng 167–181). Xem mục 5, sửa số rồi đánh dấu "Đã kiểm tra".` });
   const G = m.gia_han, thieu = [["l1", "lần 1"], ["l2", "lần 2"], ["l3", "lần 3"], ["tt", "truy tố"]].filter(([k]) => numOrNull(G[k]) === null).map(([, t]) => t);
   if (thieu.length) out.push({ ok: false, msg: `<b style="color:#b00020">Chưa nhập số vụ gia hạn</b> (${thieu.join(", ")}) – dòng 249–252 và 351. Không có thì nhập 0.${G.goiY?.l1 != null ? ` Sổ có ghi chú gia hạn điều tra ${G.goiY.l1} vụ.` : ""}` });
@@ -1275,6 +1300,8 @@ function b02Lines(r) {
     line("100/117", "Đình chỉ điều tra", D.dc), line("101/118", "Tr.đó: sau khi VKS trả hồ sơ ĐTBS", dcBy(D.L, /ĐTBS|DTBS/i)), ...DC_CC.map(c => line(c[2], "Tr.đó: " + c[1], sum(D.L, x => x.nhom === "DC" && normCanCu(x.can_cu) === c[0]))),
     ...(D.dc.v && D.L.some(x => x.nhom === "DC" && !normCanCu(x.can_cu)) ? [{ ma: "1xx", ten: "Đình chỉ CHƯA CHỌN CĂN CỨ – bắt buộc", val: sum(D.L, x => x.nhom === "DC" && !normCanCu(x.can_cu)), z: false, req: true }] : []),
     line("134/141", "Tạm đình chỉ trong kỳ", D.tdc), line("135", "Tr.đó: chưa xác định bị can (vụ)", { v: tdcNo.v, b: tdcNo.b }),
+    ...TDC_LD.map(c => line(c[2], "Tr.đó: " + c[1], sum(D.L, x => x.nhom === "TDC" && normTdc(x.can_cu) === c[0]))),
+    ...(D.L.some(x => x.nhom === "TDC" && !normTdc(x.can_cu)) ? [{ ma: "136–140/142–146", ten: "Tạm đình chỉ CHƯA CHỌN LÝ DO – bắt buộc", val: sum(D.L, x => x.nhom === "TDC" && !normTdc(x.can_cu)), z: false, req: true }] : []),
     line("154/156", "Còn lại chưa kết thúc điều tra", D.hc), tdcCkLine("DT"),
     ...hdLines(M()).slice(0, 21),
     ["— TRUY TỐ —"],
@@ -1284,7 +1311,9 @@ function b02Lines(r) {
     line("278/279", "VKS trả hồ sơ ĐTBS, cuối kỳ chưa nhận lại", T.traChua), line("280/281", "TỔNG THỤ LÝ", T.ts),
     line("282/285", "Đã giải quyết (truy tố + đình chỉ)", T.gq), line("292/296", "Truy tố", T.tt), line("293/297", "Tr.đó: đã truy tố kỳ trước (Tòa trả)", T.ttl),
     line("294/298", "Tr.đó: VKS cấp trên phân công", T.tttc), line("300/310", "Đình chỉ", T.dc), line("301/311", "Tr.đó: sau khi Tòa trả hồ sơ", dcBy(T.L, /T[òo]a|TA/i)),
-    line("326/332", "Tạm đình chỉ", T.tdc), line("344/346", "Còn lại chưa giải quyết", T.hc), tdcCkLine("TT"), hdLines(M())[21],
+    line("326/332", "Tạm đình chỉ", T.tdc),
+    ...TDC_LD.map(c => line(c[3], "Tr.đó: " + c[1], sum(T.L, x => x.nhom === "TDC" && normTdc(x.can_cu) === c[0]))),
+    ...(T.L.some(x => x.nhom === "TDC" && !normTdc(x.can_cu)) ? [{ ma: "327–331/333–337", ten: "VKS tạm đình chỉ CHƯA CHỌN LÝ DO – bắt buộc", val: sum(T.L, x => x.nhom === "TDC" && !normTdc(x.can_cu)), z: false, req: true }] : []), line("344/346", "Còn lại chưa giải quyết", T.hc), tdcCkLine("TT"), hdLines(M())[21],
     line("352/367", "VKS trả hồ sơ cho CQĐT để ĐTBS (không tính vụ Tòa trả)", T.traKhongToa),
   ];
 }
