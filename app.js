@@ -869,11 +869,12 @@ function batBuocHtml(m) {
   const tdc = m.giai_doan.map((g, gi) => `<div class="hdr req-row"><b style="min-width:90px;display:inline-block">${STAGES[g.ma]}</b> ${tdcCkInput(g, gi)}</div>`).join("");
   const rows = [];
   m.giai_doan.forEach((g, gi) => g.muc.forEach((x, i) => {
-    if (x.gach_bo || g.ma === "XX" || !["DC", "TDC"].includes(x.nhom)) return;
+    if (x.gach_bo || !["DC", "TDC"].includes(x.nhom) || (g.ma === "XX" && x.nhom !== "DC")) return;
     const sel = x.nhom === "TDC"
       ? `<select data-f="can_cu" class="${normTdc(x.can_cu) ? "" : "req-sel"}"><option value="">— chọn lý do TĐC (bắt buộc) —</option>${TDC_LD.map(c => `<option value="${c[0]}" ${normTdc(x.can_cu) === c[0] ? "selected" : ""}>${c[1]} (dòng ${g.ma === "DT" ? c[2] : c[3]})</option>`).join("")}</select>`
+      : g.ma === "XX" ? `<select data-f="can_cu"><option value="">Tòa đình chỉ (dòng 52/61)</option><option value="SAUTDC_TH" ${isSauTdc(x) ? "selected" : ""}>Tòa đình chỉ vụ đang TĐC – không tính giải quyết (dòng 60/69)</option></select>`
       : `<select data-f="can_cu" class="${normCanCu(x.can_cu) ? "" : "req-sel"}"><option value="">— chọn căn cứ đình chỉ (bắt buộc) —</option>${DC_CC.map(c => `<option value="${c[0]}" ${normCanCu(x.can_cu) === c[0] ? "selected" : ""}>${c[1]} (dòng ${c[2]})</option>`).join("")}</select>`;
-    rows.push(`<tr data-g="${gi}" data-i="${i}"><td>${g.ma === "DT" ? "Điều tra" : "Truy tố"} – ${x.nhom === "DC" ? "Đình chỉ" : "Tạm đình chỉ"}</td><td>${esc(x.ten)} ${esc(x.dieu)}</td><td class="n">${fmt(x.vu, x.bc)}</td><td>${sel}</td></tr>`);
+    rows.push(`<tr data-g="${gi}" data-i="${i}"><td>${g.ma === "DT" ? "Điều tra" : g.ma === "TT" ? "Truy tố" : "Xét xử"} – ${x.nhom === "DC" ? "Đình chỉ" : "Tạm đình chỉ"}</td><td>${esc(x.ten)} ${esc(x.dieu)}</td><td class="n">${fmt(x.vu, x.bc)}</td><td>${sel}</td></tr>`);
   }));
   return `<h3>Tạm đình chỉ tính đến cuối kỳ</h3>${tdc}
     <h3>Căn cứ đình chỉ / lý do tạm đình chỉ</h3>${rows.length ? `<div class="wide"><table class="ed"><thead><tr><th>Loại</th><th>Vụ</th><th>Vụ/BC</th><th>Căn cứ / lý do</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<p class="hint">Tháng này không có vụ đình chỉ / tạm đình chỉ. Nếu có vụ đang TĐC được đình chỉ (hết thời hiệu…) thì mở "Xem / sửa từng dòng" để thêm dòng ĐC.</p>`}`;
@@ -1475,7 +1476,7 @@ function b02Lines(r) {
     line("272/273", "Nhận lại do CQĐT hoàn lại sau ĐTBS", T.hl), line("274/275", "Nơi khác chuyển đến", T.cd), line("276/277", "Chuyển đi", T.cdi),
     line("278/279", "VKS trả hồ sơ ĐTBS, cuối kỳ chưa nhận lại", T.traChua), line("280/281", "TỔNG THỤ LÝ", T.ts),
     line("282/285", "Đã giải quyết (truy tố + đình chỉ)", T.gq), ...dbLines(M(), "02").filter(l => l.ma === "284"), line("292/296", "Truy tố", T.tt), line("293/297", "Tr.đó: đã truy tố kỳ trước (Tòa trả)", T.ttl),
-    line("294/298", "Tr.đó: VKS cấp trên phân công", T.tttc), line("300/310", "Đình chỉ", T.dc), line("301/311", "Tr.đó: sau khi Tòa trả hồ sơ", dcBy(T.L, /T[òo]a|TA/i)),
+    line("294/298", "Tr.đó: VKS cấp trên phân công", T.tttc), line("300/310", "Đình chỉ", T.dc), line("308/324", "VKS đình chỉ vụ đang TĐC (bị can chết / hết thời hiệu) – không tính vào 300/310", sum(T.G.muc, x => !x.gach_bo && isSauTdc(x))), line("301/311", "Tr.đó: sau khi Tòa trả hồ sơ", dcBy(T.L, /T[òo]a|TA/i)),
     line("326/332", "Tạm đình chỉ", T.tdc),
     ...TDC_LD.filter(c => c[0] !== "CXDBC").map(c => line(c[3], "Tr.đó: " + c[1], sum(T.L, x => x.nhom === "TDC" && normTdc(x.can_cu) === c[0]))),
     ...(T.L.some(x => x.nhom === "TDC" && !normTdc(x.can_cu)) ? [{ ma: "327–331/333–337", ten: "VKS tạm đình chỉ CHƯA CHỌN LÝ DO – bắt buộc", val: sum(T.L, x => x.nhom === "TDC" && !normTdc(x.can_cu)), z: false, req: true }] : []), line("344/346", "Còn lại chưa giải quyết", T.hc), tdcCkLine("TT"), hdLines(M())[21],
@@ -1488,7 +1489,7 @@ function b03Lines(r) {
     line("1/5", "Còn lại kỳ trước", X.cu), line("2/6", "Hủy mới nhận để xét xử lại", X.hx), line("3/7", "ĐTBS mới nhận lại", X.dtbs), line("4/8", "Tạm đình chỉ đã phục hồi", X.ph),
     line("9/12", "Mới thụ lý (gồm cả vụ cấp trên phân công)", { v: X.m.v + X.tc.v, b: X.m.b + X.tc.b }), line("10/13", "Tr.đó: VKS cấp trên phân công", X.tc),
     line("15/16", "Tòa trả hồ sơ ĐTBS, cuối kỳ chưa nhận lại", X.traChua), line("17/18", "TỔNG THỤ LÝ", X.ts),
-    line("22/35", "Đã xét xử sơ thẩm", X.xx), line("34", "Tr.đó: vụ VKS chuyển lại sau ĐTBS (Tòa trả và nhận lại trong tháng)", { v: X.laiCungThang.v, b: X.laiCungThang.b }), ...dbLines(M(), "03"), line("52/61", "Tòa đình chỉ", X.dc), line("70/76", "Tòa tạm đình chỉ", X.tdc),
+    line("22/35", "Đã xét xử sơ thẩm", X.xx), line("34", "Tr.đó: vụ VKS chuyển lại sau ĐTBS (Tòa trả và nhận lại trong tháng)", { v: X.laiCungThang.v, b: X.laiCungThang.b }), ...dbLines(M(), "03"), line("52/61", "Tòa đình chỉ", X.dc), line("60/69", "Tòa đình chỉ vụ đang TĐC (bị cáo chết / hết thời hiệu) – không tính vào 52/61", sum(X.G.muc, x => !x.gach_bo && isSauTdc(x))), line("70/76", "Tòa tạm đình chỉ", X.tdc),
     line("84/86", "Còn lại chưa giải quyết", X.hc), tdcCkLine("XX"), line("88/111", "Tòa trả hồ sơ cho VKS để ĐTBS", X.tra),
   ];
 }
