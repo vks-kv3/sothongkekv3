@@ -290,11 +290,13 @@ function fillModelList(names) {
 // Gọi Gemini. Mặc định: kết quả dạng dòng gọn (ít chữ hơn JSON nhiều lần → nhanh hơn), suy luận ở mức tối thiểu.
 // Tự hạ dần các tùy chọn mà mẫu không hỗ trợ; nếu không đọc được dạng dòng thì thử lại dạng JSON.
 const THINK_STEPS = ["minimal", "low", null];
-async function gemini(model, parts) {
+const THINK_DEEP = ["high", "medium", null];   // dùng khi đọc lại: kỹ hơn, chậm hơn
+async function gemini(model, parts, deep) {
+  const steps = deep ? THINK_DEEP : THINK_STEPS;
   let think = 0, mode = "lines", schema = true;
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
-      const out = await geminiCall(model, parts, { mode, schema, think: THINK_STEPS[think] });
+      const out = await geminiCall(model, parts, { mode, schema, think: steps[think] });
       if (mode === "lines") {
         const j = parseLines(out);
         if (j) return j;
@@ -302,7 +304,7 @@ async function gemini(model, parts) {
       }
       return JSON.parse(out.replace(/^```(json)?|```$/g, "").trim());
     } catch (e) {
-      if (/thinking/i.test(e.message) && think < THINK_STEPS.length - 1) { think++; continue; }
+      if (/thinking/i.test(e.message) && think < steps.length - 1) { think++; continue; }
       if (mode === "json" && schema && /schema/i.test(e.message)) { schema = false; continue; }
       if (e instanceof SyntaxError && mode === "json" && schema) { schema = false; continue; }
       throw e;
@@ -330,7 +332,7 @@ async function geminiOnce(model, parts, { mode, schema, think }) {
     if (schema) gc.responseSchema = window.RESPONSE_SCHEMA;
     sys += "\n\nLƯU Ý: lần này KHÔNG dùng định dạng dòng; trả về DUY NHẤT JSON theo schema (cac_thang → giai_doan → muc), bỏ các trường rỗng.";
   }
-  if (think) gc.thinkingConfig = /gemini-2\./.test(model) ? { thinkingBudget: think === "minimal" ? 0 : 512 } : { thinkingLevel: think };
+  if (think) gc.thinkingConfig = /gemini-2\./.test(model) ? { thinkingBudget: think === "minimal" ? 0 : think === "low" ? 512 : 4096 } : { thinkingLevel: think };
   const body = { systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts }], generationConfig: gc };
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey() }, body: JSON.stringify(body)
@@ -402,7 +404,7 @@ Nguyên nhân hay gặp: dòng ở đầu một trang là phần tiếp nối c�
 Hãy đọc lại từ đầu, theo đúng thứ tự trang, và trả về TOÀN BỘ lại các phần: ${names} – gồm dòng THANG, dòng TD và mọi dòng R của các phần đó, theo đúng định dạng dòng. Mỗi vụ chỉ một dòng. Không trả về phần khác.` });
   let fixed = [], err = "";
   try {
-    const res = await gemini(model, parts);
+    const res = await gemini(model, parts, true);
     const mm = (res.cac_thang || []).find(x => !x.thang || x.thang === m.thang) || (res.cac_thang || [])[0];
     const norm = mm && normalize({ cac_thang: [{ thang: m.thang, giai_doan: mm.giai_doan || [] }] }).cac_thang[0];
     sts.forEach(st => {
@@ -411,6 +413,10 @@ Hãy đọc lại từ đầu, theo đúng thứ tự trang, và trả về TOÀ
       const g = m.giai_doan.find(x => x.ma === st);
       const sig = list => JSON.stringify(list.map(x => [x.nhom, x.ten, x.dieu, x.vu, x.bc, x.gach_bo]));
       const before = sig(g.muc);
+      // giữ số trang ảnh của vụ trùng tên + điều (từ mọi phần của lần đọc đầu)
+      const pageOf = {};
+      m.giai_doan.forEach(gg => gg.muc.forEach(x => { if (x.trang !== undefined) pageOf[(x.ten + "|" + x.dieu).toLowerCase()] ??= x.trang; }));
+      ng.muc.forEach(x => { const t = pageOf[(x.ten + "|" + x.dieu).toLowerCase()]; if (t !== undefined) x.trang = t; });
       g.muc = ng.muc;
       Object.entries(ng.tieu_de).forEach(([k, v]) => { if (v) g.tieu_de[k] = v; });
       if (sig(g.muc) !== before) fixed.push(STAGE_NAME[st]);
@@ -588,7 +594,7 @@ function stageHtml(g, gi) {
           ${x.nhom === "TRA_DT" ? `<label><input type="checkbox" data-f="toa_tra" ${x.toa_tra ? "checked" : ""}> vụ Tòa trả</label>` : ""}</td>
       <td><input data-f="ghi_chu" value="${esc([x.ghi_chu, x.nghi_van && "⚠ " + x.nghi_van].filter(Boolean).join(" | "))}"></td>
       <td class="n"><input type="checkbox" data-f="gach_bo" ${x.gach_bo ? "checked" : ""} title="Dòng bị gạch – không tính"></td>
-      <td class="n"><button class="del" data-del="1" title="Xóa dòng">✕</button></td>
+      <td class="n">${x.trang !== undefined && images[x.trang] ? `<button class="del" data-img="${x.trang}" title="Xem ảnh trang ${x.trang + 1}">🖼</button>` : ""}<button class="del" data-del="1" title="Xóa dòng">✕</button></td>
     </tr>`).join("");
   return `<div class="stage">
     <h3>${STAGES[g.ma]} <span class="status" id="sum-${g.ma}"></span></h3>
@@ -596,7 +602,7 @@ function stageHtml(g, gi) {
       ${["ts","cu","moi","gq","hc"].map(k => `<label>${{ts:"TS",cu:"Cũ",moi:"Mới",gq:"gq",hc:"H/c"}[k]} <input data-g="${gi}" data-h="${k}" value="${esc(td[k] || "")}" placeholder="v/bc"></label>`).join("")}
       ${td.khac ? `<span class="status">${esc(td.khac)}</span>` : ""}
     </div>
-    <div class="wide"><table class="ed"><thead><tr><th>Nhóm</th><th>STT</th><th>Tên</th><th>Điều</th><th>Vụ</th><th>BC</th><th>Căn cứ</th><th>${g.ma === "XX" ? "Hình phạt từng bị cáo" : "Trả hồ sơ"}</th><th>Ghi chú</th><th title="Gạch bỏ">Gạch</th><th></th></tr></thead>
+    <div class="wide"><table class="ed"><thead><tr><th>Nhóm</th><th>STT</th><th>Tên</th><th>Điều</th><th>Vụ</th><th>BC</th><th>Căn cứ</th><th>${g.ma === "XX" ? "Hình phạt từng bị cáo" : "Trả hồ sơ"}</th><th>Ghi chú</th><th title="Gạch bỏ">Gạch</th><th>${images.length ? `<button class="del" data-allimg="1" title="Xem ảnh các trang">🖼</button>` : ""}</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <button class="ghost add" data-add="${gi}">+ Thêm dòng</button>
   </div>`;
@@ -607,7 +613,26 @@ function chuyenDeHtml(m) {
     <div class="wide"><table class="ed"><thead><tr><th>Loại</th><th>Nội dung</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     <button class="ghost add" data-cadd="1">+ Thêm ghi chú</button></div>`;
 }
+// Xem ảnh trang sổ bên cạnh bảng để đối chiếu
+function showPage(i) {
+  let v = $("#viewer");
+  if (!v) {
+    v = document.createElement("div"); v.id = "viewer";
+    v.innerHTML = `<div class="vbar"><button data-v="-1">◀</button><span id="vlabel"></span><button data-v="1">▶</button><button data-v="z">🔍</button><button data-v="x">✕</button></div><div class="vimg"><img id="vimg"></div>`;
+    document.body.appendChild(v);
+    v.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
+      const a = b.dataset.v, cur = +v.dataset.i;
+      if (a === "x") v.hidden = true;
+      else if (a === "z") v.classList.toggle("big");
+      else showPage(Math.min(images.length - 1, Math.max(0, cur + +a)));
+    });
+  }
+  v.hidden = false; v.dataset.i = i;
+  $("#vimg").src = images[i].dataUrl;
+  $("#vlabel").textContent = `Trang ${i + 1}/${images.length}`;
+}
 function bindEditors() {
+  $$("#stages [data-allimg]").forEach(b => b.onclick = () => showPage(0));
   $$("#stages tr[data-g]").forEach(tr => {
     const x = M().giai_doan[+tr.dataset.g].muc[+tr.dataset.i];
     $$("[data-f]", tr).forEach(inp => {
@@ -622,6 +647,7 @@ function bindEditors() {
         recalc();
       };
     });
+    const ib = $("[data-img]", tr); if (ib) ib.onclick = () => showPage(+ib.dataset.img);
     $("[data-del]", tr).onclick = () => { M().giai_doan[+tr.dataset.g].muc.splice(+tr.dataset.i, 1); renderAll(); };
   });
   $$("#stages [data-h]").forEach(inp => inp.oninput = () => { M().giai_doan[+inp.dataset.g].tieu_de[inp.dataset.h] = inp.value; recalc(); });
