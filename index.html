@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ghi chép sổ thống kê – VKSND KV3 Quảng Trị</title>
-<link rel="stylesheet" href="style.css?v=20261209y">
+<link rel="stylesheet" href="style.css?v=20261209z">
 </head>
 <body>
 <header class="top">
@@ -13,7 +13,7 @@
     <div>
       <div class="org">VIỆN KIỂM SÁT NHÂN DÂN KHU VỰC 3 – QUẢNG TRỊ</div>
       <h1>Ghi chép sổ số liệu thống kê hình sự</h1>
-      <div class="sub">Ảnh sổ của Kiểm sát viên → bản ghi chép chuẩn theo Quy ước → số dòng Biểu 02, 03, 04, 10, 13, 13.2, 14</div>
+      <div class="sub">Nhập trực tiếp từng tháng (hoặc đọc ảnh sổ của Kiểm sát viên) → số dòng Biểu 02, 03, 04, 10, 13, 13.2, 14</div>
     </div>
   </div>
   <nav class="tabs">
@@ -27,7 +27,19 @@
 <!-- ============ TAB GHI CHÉP ============ -->
 <section id="tab-lam" class="tab on">
   <div class="step card">
-    <h2><span class="num">1</span> Tải ảnh sổ</h2>
+    <div class="row space"><h2><span class="num">1</span> Chọn cách nhập</h2>
+      <div class="seg" id="modeSw"><button data-mode="tay" class="on">✍ Nhập trực tiếp theo tháng</button><button data-mode="anh">📷 Đọc ảnh sổ bằng AI</button></div></div>
+    <div id="panelTay">
+      <p class="hint">Không cần chụp sổ: chọn tháng, gõ các vụ phát sinh trong tháng, trang tự tính đủ Biểu 02, 03, 04, 10. Số liệu lưu ngay trên máy này; nhớ <b>Tải .json</b> (mục 5) để sao lưu hoặc chuyển sang máy khác.</p>
+      <div class="row">
+        <select id="nhapThang"></select>
+        <input id="nhapNam" type="number" min="2020" max="2100" style="width:90px">
+        <button id="btnMoThang" class="primary">Mở / tạo tháng</button>
+        <button id="btnXoaThang" class="ghost">Xóa tháng này</button>
+      </div>
+      <div id="dsThang" class="status" style="margin-top:8px"></div>
+    </div>
+    <div id="panelAnh" hidden>
     <p class="hint">Gửi bao nhiêu ảnh cũng được, một hoặc nhiều tháng: chọn nhiều ảnh cùng lúc, cả thư mục, file <b>.zip</b>, dán ảnh bằng <b>Ctrl+V</b>, hoặc chụp liên tiếp trên điện thoại. Ảnh được xếp theo tên file (thứ tự trang) và thu nhỏ ngay trên máy trước khi gửi; mỗi tháng tự tách riêng.</p>
     <label class="drop" id="drop">
       <input type="file" id="file" accept="image/*,.zip,application/zip,.rar" multiple>
@@ -51,19 +63,20 @@
       <span id="status" class="status"></span>
     </div>
     <div id="quotaInfo" class="status" style="margin-top:6px"></div>
+    </div>
   </div>
 
   <div id="result" hidden>
     <div class="card">
       <div class="row space">
-        <h2><span class="num">2</span> Mục bắt buộc nhập <span id="monthLabel" class="pill"></span></h2>
+        <h2><span class="num">2</span> <span id="buoc2Ten">Mục bắt buộc nhập</span> <span id="monthLabel" class="pill"></span></h2>
         <select id="monthPick" hidden></select>
       </div>
-      <p class="hint">Những số sổ không ghi hoặc phải chọn – ô đỏ là chưa nhập. Không có thì nhập 0.</p>
+      <p class="hint" id="buoc2Hint">Những số sổ không ghi hoặc phải chọn – ô đỏ là chưa nhập. Không có thì nhập 0.</p>
       <div id="batbuoc"></div>
       <details id="soatLai" class="soat">
         <summary>Xem / sửa từng dòng AI đọc (chỉ mở khi cần sửa)</summary>
-        <p class="hint">Sửa trực tiếp nếu AI đọc sai: đổi nhóm, tên, điều luật, số vụ/bị can, hình phạt. Mọi bảng phía dưới tự tính lại. Dòng tô vàng là chỗ AI không chắc.</p>
+        <p class="hint" id="soatHint">Sửa trực tiếp nếu AI đọc sai: đổi nhóm, tên, điều luật, số vụ/bị can, hình phạt. Mọi bảng phía dưới tự tính lại. Dòng tô vàng là chỗ AI không chắc.</p>
         <div id="warnings"></div>
         <div id="stages"></div>
       </details>
@@ -126,11 +139,11 @@
 </section>
 </main>
 
-<footer>VKSND khu vực 3 – Quảng Trị · Phiên bản 20261209y · Công cụ hỗ trợ, số liệu phải được Kiểm sát viên đối chiếu trước khi nhập phần mềm thống kê.</footer>
+<footer>VKSND khu vực 3 – Quảng Trị · Phiên bản 20261209z · Công cụ hỗ trợ, số liệu phải được Kiểm sát viên đối chiếu trước khi nhập phần mềm thống kê.</footer>
 
-<script src="jszip.min.js?v=20261209y"></script>
-<script src="prompt.js?v=20261209y"></script>
-<script src="demo.js?v=20261209y"></script>
-<script src="app.js?v=20261209y"></script>
+<script src="jszip.min.js?v=20261209z"></script>
+<script src="prompt.js?v=20261209z"></script>
+<script src="demo.js?v=20261209z"></script>
+<script src="app.js?v=20261209z"></script>
 </body>
 </html>

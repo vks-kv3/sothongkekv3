@@ -99,3 +99,13 @@ select.req-sel{border:2px solid #b00020;background:#fde7ea;color:#b00020}
 details.soat{margin-top:14px;border-top:1px solid #ddd;padding-top:8px}
 details.soat>summary{cursor:pointer;font-weight:600;color:#555}
 #batbuoc h3{margin:12px 0 6px;font-size:15px}
+
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:#fff;padding:7px 12px;font-size:13px;cursor:pointer}
+.seg button.on{background:#9b1c1c;color:#fff}
+.row.quick{flex-wrap:wrap;gap:6px;padding:4px 14px 12px}
+.row.quick .add{margin:0}
+.chip{border:1px solid var(--line);background:#fff;border-radius:12px;padding:2px 9px;font-size:12px;cursor:pointer;margin:2px}
+.chip.on{background:#9b1c1c;color:#fff;border-color:#9b1c1c}
+details.soat.tay{border-top:0;margin-top:4px}
+details.soat.tay>summary{font-size:16px;color:#222;margin-bottom:6px}

@@ -536,6 +536,7 @@ function normalize(j) {
         return x; }).map(x => ({ nhom: x.nhom, stt: x.stt || "", ten: x.ten || "", dieu: String(x.dieu || "").trim(),
         vu: toInt(x.vu), bc: toInt(x.bc), can_cu: x.can_cu || "", hinh_phat: x.hinh_phat || "", chua_nhan_lai: x.chua_nhan_lai ?? (x.nhom === "TRA_DT"),
         toa_tra: !!x.toa_tra, gach_bo: !!x.gach_bo, ghi_chu: x.ghi_chu || "", nghi_van: x.nghi_van || "", trang: x.trang }));
+      if (m.nhap_tay) return g;   // nhập trực tiếp: không "sửa lỗi đọc ảnh"
       dropSubtotals(g);
       repairColumns(g);
       repairDieu(g);
@@ -549,7 +550,7 @@ function normalize(j) {
       fixTdcToDc(g);
       return g;
     });
-    try { repairMonth(m); } catch (e) { console.warn(e); }
+    if (!m.nhap_tay) try { repairMonth(m); } catch (e) { console.warn(e); }
     m.chuyen_de = m.chuyen_de || [];
     m.nghi_van_chung = m.nghi_van_chung || [];
   });
@@ -606,7 +607,8 @@ function prevHc(m, ma) {
   const key = mm === 1 ? `12/${yy - 1}` : `${String(mm - 1).padStart(2, "0")}/${yy}`;
   const pm = (data?.cac_thang || []).find(x => normThang(x.thang) === key);
   const g = pm && pm.giai_doan.find(x => x.ma === ma);
-  if (g && vb(g.tieu_de.hc)) return vb(g.tieu_de.hc);
+  if (g && vb(g.tieu_de.hc || g.tieu_de.hc_tinh)) return vb(g.tieu_de.hc || g.tieu_de.hc_tinh);
+  try { const sm = soLuu()[key]?.giai_doan?.find(x => x.ma === ma); if (sm && vb(sm.tieu_de.hc_tinh)) return vb(sm.tieu_de.hc_tinh); } catch (e) {}
   try { const st = JSON.parse(localStorage.getItem("stk_kv3_hc") || "{}"); const v = vb(st[key]?.[ma]); if (v) return v; } catch (e) {}
   return vb(HC_PM[key]?.[ma]);
 }
@@ -621,6 +623,7 @@ function prevTdcCk(m, ma) {
   const pm = (data?.cac_thang || []).find(x => normThang(x.thang) === key);
   const g = pm && pm.giai_doan.find(x => x.ma === ma);
   if (g && vb(g.tieu_de.tdc_ck)) return vb(g.tieu_de.tdc_ck);
+  try { const sm = soLuu()[key]?.giai_doan?.find(x => x.ma === ma); if (sm && vb(sm.tieu_de.tdc_ck)) return vb(sm.tieu_de.tdc_ck); } catch (e) {}
   try { const v = vb(JSON.parse(localStorage.getItem("stk_kv3_tdcck") || "{}")[key]?.[ma]); if (v) return v; } catch (e) {}
   return vb(TDC_CK_PM[key]?.[ma]);
 }
@@ -641,7 +644,7 @@ function tdcCkInput(g, gi) {
 }
 function saveHc(m) {
   try { const st = JSON.parse(localStorage.getItem("stk_kv3_hc") || "{}"), k = normThang(m.thang); if (!k) return;
-    st[k] = Object.fromEntries(m.giai_doan.filter(g => vb(g.tieu_de.hc)).map(g => [g.ma, g.tieu_de.hc]));
+    st[k] = Object.fromEntries(m.giai_doan.filter(g => vb(g.tieu_de.hc || g.tieu_de.hc_tinh)).map(g => [g.ma, g.tieu_de.hc || g.tieu_de.hc_tinh]));
     localStorage.setItem("stk_kv3_hc", JSON.stringify(st));
     const tc = JSON.parse(localStorage.getItem("stk_kv3_tdcck") || "{}");
     tc[k] = Object.fromEntries(m.giai_doan.filter(g => vb(g.tieu_de.tdc_ck)).map(g => [g.ma, g.tieu_de.tdc_ck]));
@@ -753,7 +756,7 @@ function compute(m) {
     let cu = vb(td.cu), cuSuyRa = false;
     const tsSo = vb(td.ts);
     // Số Cũ hay bị đọc nhầm 7 → 2/1. Nếu đổi chữ số 2/1 ↔ 7 làm cho TS = Cũ + Mới (tiêu đề) + các mục tăng khác − giảm thì sửa luôn.
-    if (cu && ((tsSo && moiSo) || prevHc(m, ma))) {
+    if (cu && !m.nhap_tay && ((tsSo && moiSo) || prevHc(m, ma))) {
       const others = add(sum(L, isIn(...otherInc)), neg(dec));
       const cands = tsSo && moiSo ? [add(tsSo, neg(moiSo), neg(others)), add(tsSo, neg(moiSo), sum(L, isIn("PH", "DTBS", "TACH")), neg(others))] : [];
       // ưu tiên H/c kỳ trước (tháng trước trong cùng phiên hoặc đã lưu trên máy) – Cũ tháng này = H/c tháng trước
@@ -883,6 +886,7 @@ function renderAll() {
   try { saveHc(M()); } catch (e) {}
   const m = M();
   $("#monthLabel").textContent = "Tháng " + (m.thang || "?");
+  cheDoNhap(!!m.nhap_tay);
   $("#warnings").innerHTML = m.nghi_van_chung.length ? `<div class="chk-bad"><b>AI lưu ý:</b><br>${m.nghi_van_chung.map(esc).join("<br>")}</div>` : "";
   checks(m, compute(m));   // đánh dấu trước các dòng nghi đọc sai để tô vàng
   $("#stages").innerHTML = m.giai_doan.map((g, gi) => stageHtml(g, gi)).join("") + chuyenDeHtml(m);
@@ -898,8 +902,8 @@ function stageHtml(g, gi) {
   const rows = g.muc.map((x, i) => `
     <tr data-g="${gi}" data-i="${i}" class="${x.nghi_van ? "unsure" : ""} ${x.gach_bo ? "struck" : ""}" title="${esc(x.nghi_van)}">
       <td><select data-f="nhom">${opts(x.nhom)}</select></td>
-      <td class="w-s"><input data-f="stt" value="${esc(x.stt)}"></td>
-      <td><input data-f="ten" value="${esc(x.ten)}"></td>
+      ${M().nhap_tay ? "" : `<td class="w-s"><input data-f="stt" value="${esc(x.stt)}"></td>`}
+      <td><input data-f="ten" value="${esc(x.ten)}" placeholder="${M().nhap_tay ? "tên bị can / vụ" : ""}"></td>
       <td class="w-n"><input data-f="dieu" value="${esc(x.dieu)}"></td>
       <td class="w-n"><input data-f="vu" type="number" min="0" value="${x.vu}"></td>
       <td class="w-n"><input data-f="bc" type="number" min="0" value="${x.bc}"></td>
@@ -908,9 +912,18 @@ function stageHtml(g, gi) {
           ${["TRA_DT","TA_TRA"].includes(x.nhom) ? `<label title="Cuối tháng chưa nhận lại hồ sơ"><input type="checkbox" data-f="chua_nhan_lai" ${x.chua_nhan_lai ? "checked" : ""}> chưa nhận lại</label>` : ""}
           ${x.nhom === "TRA_DT" ? `<label><input type="checkbox" data-f="toa_tra" ${x.toa_tra ? "checked" : ""}> vụ Tòa trả</label>` : ""}</td>
       <td><input data-f="ghi_chu" value="${esc([x.ghi_chu, x.nghi_van && "⚠ " + x.nghi_van].filter(Boolean).join(" | "))}"></td>
-      <td class="n"><input type="checkbox" data-f="gach_bo" ${x.gach_bo ? "checked" : ""} title="Dòng bị gạch – không tính"></td>
+      ${M().nhap_tay ? "" : `<td class="n"><input type="checkbox" data-f="gach_bo" ${x.gach_bo ? "checked" : ""} title="Dòng bị gạch – không tính"></td>`}
       <td class="n">${x.trang !== undefined && images[x.trang] ? `<button class="del" data-img="${x.trang}" title="Xem ảnh trang ${x.trang + 1}">🖼</button>` : ""}<button class="del" data-del="1" title="Xóa dòng">✕</button></td>
     </tr>`).join("");
+  if (M().nhap_tay) return `<div class="stage">
+    <h3>${STAGES[g.ma]} <span class="status" id="sum-${g.ma}"></span></h3>
+    <div class="hdr"><label title="Tự lấy = H/c tháng trước; sửa nếu khác">Cũ (còn lại kỳ trước) <input data-g="${gi}" data-h="cu" value="${esc(td.cu || "")}" placeholder="v/bc"></label>
+      <span class="status">${(() => { const p = prevHc(M(), g.ma); return p ? `= H/c tháng trước ${fmt(p.v, p.b)}` : "nhập số vụ/bị can còn lại cuối tháng trước"; })()}</span></div>
+    <p class="hint" style="margin:6px 14px">${NHAP_HINT[g.ma]}</p>
+    <div class="wide"><table class="ed"><thead><tr><th>Loại</th><th>Tên</th><th>Điều</th><th>Vụ</th><th>BC</th><th>Căn cứ / lý do</th><th>${g.ma === "XX" ? "Hình phạt từng bị cáo" : "Trả hồ sơ"}</th><th>Ghi chú</th><th></th></tr></thead>
+    <tbody>${rows}</tbody></table></div>
+    <div class="row quick">${NHAP_NHANH[g.ma].map(([k, t]) => `<button class="ghost add" data-qadd="${gi}" data-qn="${k}">+ ${t}</button>`).join("")}</div>
+  </div>`;
   return `<div class="stage">
     <h3>${STAGES[g.ma]} <span class="status" id="sum-${g.ma}"></span></h3>
     <div class="hdr">Sổ ghi:
@@ -966,8 +979,16 @@ function bindEditors() {
     const dl = $("[data-del]", tr); if (dl) dl.onclick = () => { M().giai_doan[+tr.dataset.g].muc.splice(+tr.dataset.i, 1); renderAll(); };
   });
   $$("#result [data-h]").forEach(inp => inp.oninput = () => { M().giai_doan[+inp.dataset.g].tieu_de[inp.dataset.h] = inp.value;
+    if (inp.dataset.h === "cu") M().giai_doan[+inp.dataset.g].tieu_de.cu_tay = true;
     if (inp.dataset.h === "tdc_ck") { inp.closest("label").classList.toggle("empty", !vb(inp.value)); saveHc(M()); }
     recalc(); });
+  $$("#stages [data-qadd]").forEach(b => b.onclick = () => {
+    const g = M().giai_doan[+b.dataset.qadd], nh = b.dataset.qn;
+    g.muc.push({ nhom: nh, stt: "", ten: "", dieu: "", vu: 1, bc: ["M_BC"].includes(nh) ? 1 : 1, can_cu: "", hinh_phat: "", chua_nhan_lai: ["TRA_DT", "TA_TRA"].includes(nh), toa_tra: false, gach_bo: false, ghi_chu: "", nghi_van: "" });
+    if (nh === "M_BC") g.muc[g.muc.length - 1].vu = 0;
+    renderAll();
+    const trs = $$(`#stages tr[data-g="${b.dataset.qadd}"]`); const t = trs[trs.length - 1]; if (t) { const i = $("[data-f=ten]", t); i && i.focus(); }
+  });
   $$("#stages [data-add]").forEach(b => b.onclick = () => {
     const g = M().giai_doan[+b.dataset.add];
     g.muc.push({ nhom: "HC", stt: "", ten: "", dieu: "", vu: 1, bc: 1, can_cu: "", hinh_phat: "", chua_nhan_lai: false, toa_tra: false, gach_bo: false, ghi_chu: "", nghi_van: "" });
@@ -984,6 +1005,7 @@ function bindEditors() {
 /* ---------------- Kiểm tra ---------------- */
 function recalc() {
   const m = M(), r = compute(m);
+  if (m.nhap_tay) { ["DT", "TT", "XX"].forEach(k => { const G = m.giai_doan.find(x => x.ma === k); G.tieu_de.hc_tinh = fmt(r[k].hc.v, r[k].hc.b); }); luuThang(m); }
   ["DT", "TT", "XX"].forEach(k => {
     const x = r[k];
     $("#sum-" + k).textContent = `Tính được: TS ${fmt(x.ts.v, x.ts.b)} · ${k === "XX" ? "Đã XX " + fmt(x.xx.v, x.xx.b) : "GQ " + fmt(x.gq.v, x.gq.b)} · H/c ${fmt(x.hc.v, x.hc.b)}`;
@@ -1668,13 +1690,100 @@ function download(name, text, type) {
 }
 const fileMonth = () => (M().thang || "").replace("/", "-");
 $("#btnTxt").onclick = () => download(`Ghi chép sổ thống kê tháng ${fileMonth()}.txt`, $("#transcript").value, "text/plain;charset=utf-8");
-$("#btnJson").onclick = () => download(`Ghi chép sổ thống kê tháng ${fileMonth()}.json`, JSON.stringify(data, null, 2), "application/json");
+$("#btnJson").onclick = () => M()?.nhap_tay
+  ? download(`Số liệu thống kê nhập trực tiếp (sao lưu ${new Date().toLocaleDateString("vi-VN").replace(/\//g, "-")}).json`, JSON.stringify({ cac_thang: Object.values(soLuu()).sort((a, b) => thangKey(normThang(a.thang)) - thangKey(normThang(b.thang))) }, null, 2), "application/json")
+  : download(`Ghi chép sổ thống kê tháng ${fileMonth()}.json`, JSON.stringify(data, null, 2), "application/json");
 $("#fileJson").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { setData(normalize(JSON.parse(await f.text()))); status("Đã mở " + esc(f.name)); } catch (err) { status("File JSON không hợp lệ: " + esc(err.message), true); }
+  try { const j = JSON.parse(await f.text()), ms = Array.isArray(j?.cac_thang) ? j.cac_thang : [];
+    if (ms.length && ms.every(m => m.nhap_tay)) { const st = soLuu(); ms.forEach(m => st[normThang(m.thang)] = m); localStorage.setItem(SO_KEY, JSON.stringify(st)); cheDoBuoc1("tay"); moThang(ms[ms.length - 1].thang); status("Đã khôi phục " + ms.length + " tháng nhập trực tiếp từ " + esc(f.name)); }
+    else { setData(normalize(j)); status("Đã mở " + esc(f.name)); } } catch (err) { status("File JSON không hợp lệ: " + esc(err.message), true); }
   e.target.value = "";
 };
 $("#btnDemo").onclick = () => { setData(normalize(JSON.parse(JSON.stringify(window.DEMO_DATA)))); status("Đang xem dữ liệu mẫu tháng 11/2026."); };
+
+/* ---------------- Nhập trực tiếp theo tháng (không cần ảnh) ---------------- */
+const NHAP_HINT = {
+  DT: "Mỗi vụ một dòng. Chỉ nhập những gì <b>phát sinh trong tháng</b>: khởi tố mới, khởi tố bổ sung bị can, đề nghị truy tố, đình chỉ (chọn căn cứ), tạm đình chỉ (chọn lý do), phục hồi, nhận lại ĐTBS, chuyển đi… Còn lại (H/c) trang tự tính.",
+  TT: "Mới thụ lý <b>tự lấy bằng số đề nghị truy tố của Điều tra</b> – chỉ thêm dòng “Mới thụ lý” khi khác (vụ cấp trên phân công…). Nhập: truy tố, đình chỉ, trả hồ sơ ĐTBS (tích “chưa nhận lại” nếu cuối tháng CQĐT chưa chuyển lại), CQĐT hoàn lại…",
+  XX: "Mới thụ lý <b>tự lấy bằng số truy tố của Truy tố</b>. Nhập: đã xét xử (ghi hình phạt từng bị cáo, cách nhau “;”), Tòa trả hồ sơ, Tòa đình chỉ/tạm đình chỉ, vụ VKS tỉnh phân công…"
+};
+const NHAP_NHANH = {
+  DT: [["M", "Khởi tố mới"], ["M_BC", "Khởi tố bổ sung bị can"], ["KTDT", "Đề nghị truy tố"], ["DC", "Đình chỉ"], ["TDC", "Tạm đình chỉ"], ["PH", "Phục hồi"], ["DTBS", "Nhận lại ĐTBS"], ["KTDT_L", "Đề nghị truy tố lại"], ["CDI", "Chuyển đi"], ["KHAC", "Loại khác…"]],
+  TT: [["TT", "Truy tố"], ["DC", "Đình chỉ"], ["TDC", "Tạm đình chỉ"], ["TRA_DT", "Trả hồ sơ ĐTBS"], ["HL", "CQĐT hoàn lại"], ["DTBS_TA", "Nhận lại do Tòa trả"], ["TT_L", "Truy tố lại"], ["M", "Mới thụ lý (khác ĐT)"], ["KHAC", "Loại khác…"]],
+  XX: [["XX", "Đã xét xử"], ["TA_TRA", "Tòa trả hồ sơ"], ["DTBS", "VKS chuyển lại sau ĐTBS"], ["DC", "Tòa đình chỉ"], ["TDC", "Tòa tạm đình chỉ"], ["TC", "VKS tỉnh phân công"], ["M", "Mới thụ lý (khác TT)"], ["KHAC", "Loại khác…"]]
+};
+const SO_KEY = "stk_kv3_so";
+function soLuu() { try { return JSON.parse(localStorage.getItem(SO_KEY) || "{}"); } catch (e) { return {}; } }
+function luuThang(m) {
+  const k = normThang(m.thang); if (!k) return;
+  try { const st = soLuu(); st[k] = m; localStorage.setItem(SO_KEY, JSON.stringify(st)); saveHc(m); } catch (e) { console.warn(e); }
+}
+function thangRong(thang) {
+  return { thang, nhap_tay: true, giai_doan: Object.keys(STAGES).map(ma => ({ ma, tieu_de: {}, muc: [] })), chuyen_de: [], nghi_van_chung: [] };
+}
+const thangKey = k => { const [a, b] = k.split("/").map(Number); return b * 100 + a; };
+function moThang(thang) {
+  const st = soLuu(), k = normThang(thang);
+  if (!st[k]) st[k] = thangRong(k);
+  // các tháng nhập trực tiếp đã lưu, xếp theo thời gian
+  const keys = Object.keys(st).sort((a, b) => thangKey(a) - thangKey(b));
+  const d = normalize({ cac_thang: keys.map(x => JSON.parse(JSON.stringify(st[x]))) });
+  data = d; cur = keys.indexOf(k);
+  // Cũ = H/c tháng trước (trừ khi đã sửa tay)
+  d.cac_thang.forEach(m => m.giai_doan.forEach(g => { if (!g.tieu_de.cu_tay) { const p = prevHc(m, g.ma); if (p) g.tieu_de.cu = fmt(p.v, p.b); } }));
+  const pick = $("#monthPick");
+  pick.hidden = keys.length < 2;
+  pick.innerHTML = d.cac_thang.map((m, i) => `<option value="${i}">Tháng ${esc(m.thang)}</option>`).join("");
+  pick.value = cur;
+  pick.onchange = () => { cur = +pick.value; $("#nhapThang").value = String(+M().thang.split("/")[0]); $("#nhapNam").value = M().thang.split("/")[1]; renderAll(); dsThang(); };
+  $("#result").hidden = false;
+  renderAll(); dsThang();
+}
+function dsThang() {
+  const keys = Object.keys(soLuu()).sort((a, b) => thangKey(a) - thangKey(b));
+  $("#dsThang").innerHTML = keys.length ? "Đã nhập: " + keys.map(k => `<button class="chip ${data && M()?.nhap_tay && normThang(M().thang) === k ? "on" : ""}" data-mt="${k}">${k}</button>`).join(" ") : "Chưa có tháng nào – chọn tháng rồi bấm “Mở / tạo tháng”.";
+  $$("#dsThang [data-mt]").forEach(b => b.onclick = () => { const [a, y] = b.dataset.mt.split("/"); $("#nhapThang").value = String(+a); $("#nhapNam").value = y; moThang(b.dataset.mt); });
+}
+function cheDoNhap(tay) {
+  const s = $("#soatLai"), bb = $("#batbuoc");
+  if (tay) {
+    s.open = true; s.classList.add("tay");
+    s.querySelector("summary").textContent = "Danh sách vụ phát sinh trong tháng";
+    if (s.nextElementSibling !== bb) bb.parentNode.insertBefore(s, bb);
+    $("#soatHint").hidden = true;
+    $("#buoc2Ten").textContent = "Nhập số liệu tháng";
+    $("#buoc2Hint").innerHTML = "Thêm từng vụ bằng các nút “+” ở mỗi phần, rồi điền các ô đỏ bên dưới. Trang tự lưu trên máy này sau mỗi lần sửa; tháng sau tự lấy H/c tháng này làm số Cũ.";
+  } else {
+    s.classList.remove("tay"); s.open = false; $("#soatHint").hidden = false;
+    s.querySelector("summary").textContent = "Xem / sửa từng dòng AI đọc (chỉ mở khi cần sửa)";
+    if (bb.nextElementSibling !== s) bb.parentNode.insertBefore(s, bb.nextElementSibling);
+    $("#buoc2Ten").textContent = "Mục bắt buộc nhập";
+    $("#buoc2Hint").textContent = "Những số sổ không ghi hoặc phải chọn – ô đỏ là chưa nhập. Không có thì nhập 0.";
+  }
+}
+function cheDoBuoc1(mode) {
+  $$("#modeSw button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+  $("#panelTay").hidden = mode !== "tay"; $("#panelAnh").hidden = mode !== "anh";
+  try { localStorage.setItem("stk_kv3_buoc1", mode); } catch (e) {}
+}
+$$("#modeSw button").forEach(b => b.onclick = () => cheDoBuoc1(b.dataset.mode));
+{
+  const now = new Date(); const sel = $("#nhapThang");
+  sel.innerHTML = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">Tháng ${i + 1}</option>`).join("");
+  sel.value = String(now.getMonth() + 1); $("#nhapNam").value = now.getFullYear();
+  $("#btnMoThang").onclick = () => moThang(`${String($("#nhapThang").value).padStart(2, "0")}/${$("#nhapNam").value}`);
+  $("#btnXoaThang").onclick = () => {
+    const k = `${String($("#nhapThang").value).padStart(2, "0")}/${$("#nhapNam").value}`, st = soLuu();
+    if (!st[k]) { status("Tháng " + k + " chưa có số liệu nhập trực tiếp."); return; }
+    if (!confirm(`Xóa toàn bộ số liệu đã nhập của tháng ${k} trên máy này?`)) return;
+    delete st[k]; localStorage.setItem(SO_KEY, JSON.stringify(st));
+    if (data && normThang(M()?.thang) === k) $("#result").hidden = true;
+    dsThang(); status("Đã xóa tháng " + k + ".");
+  };
+  let md = "tay"; try { md = localStorage.getItem("stk_kv3_buoc1") || "tay"; } catch (e) {}
+  cheDoBuoc1(md); dsThang();
+}
 
 /* ---------------- Quy ước tóm tắt ---------------- */
 $("#quyuocBox").innerHTML = `
@@ -1715,5 +1824,5 @@ $("#quyuocBox").innerHTML = `
 loadSettings(); updateReadBtn(); showQuota();
 try { const md = localStorage.getItem("stk_kv3_mode"); if (md) $("#readMode").value = md; } catch (e) {}
 // móc kiểm thử (bộ đối chiếu 11 tháng)
-window.__stk = { goiYTdcCk, normalize, compute, b02Lines, b03Lines, checks, use: d => { data = d; cur = 0; return M(); } };
+window.__stk = { moThang, soLuu, goiYTdcCk, normalize, compute, b02Lines, b03Lines, checks, use: d => { data = d; cur = 0; return M(); } };
 })();
